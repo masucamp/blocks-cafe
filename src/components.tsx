@@ -1,0 +1,279 @@
+import { ArrowLeft, ArrowRight, CircleCheck, FlaskConical, Info, Link2, List, TriangleAlert } from 'lucide-react';
+import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { ApiError } from 'aws-cdk-blocks/client';
+import { Authenticator, type AuthUserOf } from 'aws-cdk-blocks/ui';
+import { authApi } from 'cdk-blocks';
+import { LINKS, STORY, blockById, chapterOf, type BlockId } from './catalog';
+import { useI18n, type MessageKey } from './i18n';
+
+/** The café status (AppSetting) changes on its page; the header listens for this event. */
+export const STATUS_EVENT = 'cafe-status-changed';
+
+export type User = AuthUserOf<typeof authApi>;
+export const UserContext = createContext<User | null>(null);
+export const useUser = () => useContext(UserContext);
+
+// ─── The story: which pages the visitor has seen ─────────────────────────────
+
+const VISITED_KEY = 'blocks-cafe.visited';
+const VISITED_EVENT = 'cafe-visited-changed';
+
+function readVisited(): BlockId[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(VISITED_KEY) ?? '[]');
+    return Array.isArray(value) ? value.filter((id): id is BlockId => STORY.includes(id as BlockId)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markVisited(id: BlockId) {
+  const seen = readVisited();
+  if (seen.includes(id)) return;
+  localStorage.setItem(VISITED_KEY, JSON.stringify([...seen, id]));
+  window.dispatchEvent(new Event(VISITED_EVENT));
+}
+
+/** The pages seen so far, kept in localStorage so the sidebar can tick them. */
+export function useVisited(): BlockId[] {
+  const [seen, setSeen] = useState(readVisited);
+  useEffect(() => {
+    const update = () => setSeen(readVisited());
+    window.addEventListener(VISITED_EVENT, update);
+    window.addEventListener('storage', update);
+    return () => {
+      window.removeEventListener(VISITED_EVENT, update);
+      window.removeEventListener('storage', update);
+    };
+  }, []);
+  return seen;
+}
+
+/** The name shown for a block in the sidebar, the overview and links. */
+export const blockLabel = (id: BlockId) => (id === 'core' ? 'Core' : blockById(id)!.className);
+
+/** "6. Database" style link to another page of the story. */
+export function BlockLink({ id }: { id: BlockId }) {
+  const Icon = blockById(id)!.icon;
+  return (
+    <a href={`#/${id}`} className="block-link">
+      <Icon size={14} aria-hidden /> {STORY.indexOf(id) + 1}. {blockLabel(id)}
+    </a>
+  );
+}
+
+/** Turns any thrown value into a readable message (name + status for ApiError). */
+export function errorText(e: unknown): string {
+  if (e instanceof ApiError) return `${e.name} (${e.status}): ${e.message}`;
+  if (e instanceof Error) return e.message;
+  return String(e);
+}
+
+/** Runs async actions and tracks busy / error state. */
+export function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    setBusy(true);
+    setError(null);
+    try {
+      return await fn();
+    } catch (e) {
+      setError(errorText(e));
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  return { busy, error, run, setError };
+}
+
+/** Loads data on mount (and when deps change); exposes reload(). */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
+  const [data, setData] = useState<T | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(async () => {
+    try {
+      setData(await fn());
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  return { data, error, reload, setData };
+}
+
+export function ErrorLine({ error }: { error: string | null | undefined }) {
+  if (!error) return null;
+  return <p className="error" role="alert"><TriangleAlert size={16} aria-hidden /> {error}</p>;
+}
+
+export function Json({ value }: { value: unknown }) {
+  return <pre className="json">{JSON.stringify(value, null, 2)}</pre>;
+}
+
+export function Card({ title, children, aside }: { title?: ReactNode; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <section className="card">
+      {(title || aside) && (
+        <div className="card-head">
+          {title && <h3>{title}</h3>}
+          {aside}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+/** Mounts the framework's sign-in / sign-up component (it returns a DOM node). */
+export function SignInBox() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const node = Authenticator(authApi);
+    el.appendChild(node);
+    return () => node.remove();
+  }, []);
+  return <div ref={ref} />;
+}
+
+/** Shows children only to signed-in users; otherwise a sign-in form. */
+export function RequireUser({ children }: { children: ReactNode }) {
+  const user = useUser();
+  const { t } = useI18n();
+  if (user) return <>{children}</>;
+  return (
+    <div className="notice">
+      <p>{t('common.signInRequired')}</p>
+      <p className="muted small">{t('common.codeHint')}</p>
+      <SignInBox />
+    </div>
+  );
+}
+
+/** The common frame of every block page: what it is, its role in the café, local vs AWS, demo, code. */
+export function BlockPage({ id, children }: { id: BlockId; children: ReactNode }) {
+  const { t } = useI18n();
+  const info = blockById(id)!;
+  const k = (suffix: string) => `${id}.${suffix}` as MessageKey;
+  const step = STORY.indexOf(id);
+  const chapter = chapterOf(id);
+  const prev = STORY[step - 1];
+  const next = STORY[step + 1];
+  const links = LINKS[id];
+  useEffect(() => markVisited(id), [id]);
+  return (
+    <article className="block-page">
+      <p className="story-step" data-testid="story-step">
+        <span>{t('story.chapter', { n: chapter.id, title: t(`ch.${chapter.id}` as MessageKey) })}</span>
+        <span className="muted">{t('story.step', { n: step + 1, total: STORY.length })}</span>
+      </p>
+      {chapter.blocks[0] === id && <p className="chapter-intro" data-testid="chapter-intro">{t(`ch.${chapter.id}.intro` as MessageKey)}</p>}
+      <header className="block-head">
+        <span className="block-icon" aria-hidden><info.icon size={32} strokeWidth={1.75} /></span>
+        <div>
+          <h1>{info.className}</h1>
+          <p className="muted">{t(k('what'))}</p>
+        </div>
+      </header>
+
+      <div className="problem">
+        <div className="problem-row" data-testid="story-problem">
+          <Info size={20} className="problem-icon" aria-hidden />
+          <p><strong>{t('story.problem')}</strong> {t(k('problem'))}</p>
+        </div>
+        <div className="problem-row solution" data-testid="story-solution">
+          <CircleCheck size={20} className="problem-icon" aria-hidden />
+          <p><strong>{t('story.solution')}</strong> {t(k('solve'))}</p>
+        </div>
+      </div>
+
+      <dl className="facts">
+        <div><dt>{t('common.inCafe')}</dt><dd>{t(k('cafe'))}</dd></div>
+        <div><dt>{t('common.locally')}</dt><dd>{t(k('local'))}</dd></div>
+        <div><dt>{t('common.onAws')}</dt><dd>{info.aws}</dd></div>
+        <div><dt>{t('common.package')}</dt><dd><code>{info.pkg}</code></dd></div>
+      </dl>
+
+      <h3 className="section-title"><FlaskConical size={20} aria-hidden /> {t('common.tryIt')}</h3>
+      <div className="demo">{children}</div>
+
+      {links.length > 0 && (
+        <section className="links" data-testid="story-links">
+          <h3 className="section-title"><Link2 size={20} aria-hidden /> {t('story.links')}</h3>
+          <ul>
+            {links.map((l) => (
+              <li key={l.key}>
+                <span>{t(`link.${l.key}` as MessageKey)}</span>
+                {l.to.length > 0 && <span className="link-targets">{l.to.map((to) => <BlockLink key={to} id={to} />)}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <details className="code" open>
+        <summary>{t('common.code')}</summary>
+        <pre><code>{info.code}</code></pre>
+      </details>
+
+      <nav className="story-nav" aria-label={t('story.navLabel')}>
+        {prev ? (
+          <a href={`#/${prev}`} className="button" rel="prev"><ArrowLeft size={16} aria-hidden /> {t('story.prev')}: {step}. {blockLabel(prev)}</a>
+        ) : <a href="#/" className="button"><List size={16} aria-hidden /> {t('story.toc')}</a>}
+        {next ? (
+          <a href={`#/${next}`} className="button primary" rel="next">{t('story.next')}: {step + 2}. {blockLabel(next)} <ArrowRight size={16} aria-hidden /></a>
+        ) : <a href="#/" className="button primary"><List size={16} aria-hidden /> {t('story.toc')}</a>}
+      </nav>
+    </article>
+  );
+}
+
+export const fmtTime = (ms: number | string, locale: string) =>
+  new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+/**
+ * Explains what a button does. Shown on hover and on keyboard focus, and read by screen
+ * readers through aria-describedby. When it appears it moves itself back inside the window:
+ * sideways near an edge, and below the button when there is no room above.
+ */
+export function Tip({ text, align, children }: { text: string; align?: 'end'; children: ReactElement<{ 'aria-describedby'?: string }> }) {
+  const id = useId();
+  const tipRef = useRef<HTMLSpanElement>(null);
+  const [hidden, setHidden] = useState(false);
+  const [place, setPlace] = useState<{ shift: number; below: boolean }>({ shift: 0, below: false });
+
+  const fit = () => {
+    setHidden(false);
+    const el = tipRef.current;
+    if (!el) return;
+    // Measure where it would sit with no adjustment, then shift by the overflow.
+    el.style.setProperty('--tip-shift', '0px');
+    const r = el.getBoundingClientRect();
+    const margin = 8;
+    let shift = 0;
+    if (r.right > window.innerWidth - margin) shift = window.innerWidth - margin - r.right;
+    if (r.left + shift < margin) shift = margin - r.left;
+    el.style.removeProperty('--tip-shift');
+    setPlace({ shift: Math.round(shift), below: r.top < margin });
+  };
+
+  return (
+    <span
+      className={`tip${align === 'end' ? ' tip-end' : ''}${place.below ? ' tip-below' : ''}${hidden ? ' tip-hidden' : ''}`}
+      style={{ '--tip-shift': `${place.shift}px` } as CSSProperties}
+      onPointerEnter={fit}
+      onFocus={fit}
+      onKeyDown={(e) => { if (e.key === 'Escape') setHidden(true); }}
+    >
+      {cloneElement(children, { 'aria-describedby': id })}
+      <span ref={tipRef} role="tooltip" id={id} className="tip-text">{text}</span>
+    </span>
+  );
+}

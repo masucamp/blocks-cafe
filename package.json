@@ -1,0 +1,79 @@
+{
+  "name": "blocks-cafe",
+  "version": "1.0.0",
+  "type": "module",
+  "blocksTemplate": "react",
+  "blocksTemplateDescription": "Vite + React 19 frontend with auth, DynamoDB, and realtime todo app",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "cdk-blocks"
+  ],
+  "scripts": {
+    "typecheck": "tsc -b --force",
+    "spec": "cdk-blocks generate spec",
+    "dev:server": "cdk-blocks dev",
+    "dev": "cdk-blocks dev",
+    "dev:stop": "cdk-blocks dev stop",
+    "sandbox": "cdk-blocks sandbox",
+    "sandbox:deploy": "cdk-blocks sandbox deploy",
+    "sandbox:preview": "cdk-blocks sandbox preview",
+    "sandbox:destroy": "cdk-blocks sandbox destroy",
+    "sandbox:console": "cdk-blocks sandbox console",
+    "cleanup": "cdk-blocks dev stop --all",
+    "prebuild": "cdk-blocks generate client",
+    "build": "tsc -b --force && vite build",
+    "preview": "vite preview",
+    "deploy": "cdk-blocks deploy",
+    "secret": "cdk-blocks secret",
+    "config": "cdk-blocks config",
+    "typegen": "cdk-blocks generate types",
+    "destroy": "cdk-blocks destroy",
+    "test:e2e": "tsx --tsconfig tsconfig.node.json -C browser --test-force-exit test/e2e.test.ts",
+    "docs": "cdk-blocks docs",
+    "docs:search": "cdk-blocks docs --search",
+    "docs:api": "cdk-blocks docs --api",
+    "db": "cdk-blocks db",
+    "whoami": "cdk-blocks whoami",
+    "migrate": "cdk-blocks migrate",
+    "help": "cdk-blocks --help",
+    "generate-client": "cdk-blocks generate client",
+    "vendorize": "cdk-blocks vendorize",
+    "pipeline:synth": "cdk synth --app \"npx tsx -C cdk cdk-blocks/pipeline.cdk.ts\"",
+    "pipeline:deploy": "cdk deploy --app \"npx tsx -C cdk cdk-blocks/pipeline.cdk.ts\"",
+    "test:ui": "playwright test",
+    "test:ui:install": "playwright install chromium",
+    "test": "npm run test:e2e && npm run test:ui"
+  },
+  "blocks": {
+    "dev": {
+      "frontendPort": 3100
+    }
+  },
+  "dependencies": {
+    "@aws-cdk-blocks/bb-agent": "^1.0.0",
+    "@aws-cdk-blocks/hosting": "^1.0.0",
+    "aws-cdk-blocks": "^1.0.1",
+    "lucide-react": "^1.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.12.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "aws-cdk": "^2.1147.0",
+    "aws-cdk-lib": "^2.275.0",
+    "constructs": "^10.8.1",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.5"
+  },
+  "blocksTemplateVersion": "0.1.0",
+  "description": "Blocks Café — a hands-on tour of every AWS CDK Blocks Building Block (React + TypeScript, 7 UI languages)"
+}

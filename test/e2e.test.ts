@@ -1,0 +1,299 @@
+/**
+ * End-to-end tests for Blocks Café — one or more tests per Building Block.
+ *
+ * Run:  npm run test:e2e   (starts `npm run dev:server` if it is not running)
+ *
+ * The tests call the backend through the same typed client the frontend uses
+ * (`import ... from 'cdk-blocks'`).
+ */
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { isBlocksError } from 'aws-cdk-blocks/client';
+import { getLastAuthCode, installCookieJar, isServerRunning } from 'aws-cdk-blocks/utils';
+
+const isWin = process.platform === 'win32';
+installCookieJar();
+
+let server: ChildProcess | null = null;
+let app: typeof import('cdk-blocks');
+let authApi: typeof import('cdk-blocks').authApi;
+let authDemoApi: typeof import('cdk-blocks').authDemoApi;
+let kvApi: typeof import('cdk-blocks').kvApi;
+let dbApi: typeof import('cdk-blocks').dbApi;
+let realtimeApi: typeof import('cdk-blocks').realtimeApi;
+let jobApi: typeof import('cdk-blocks').jobApi;
+let cronApi: typeof import('cdk-blocks').cronApi;
+let computeApi: typeof import('cdk-blocks').computeApi;
+let kbApi: typeof import('cdk-blocks').kbApi;
+let emailApi: typeof import('cdk-blocks').emailApi;
+let settingApi: typeof import('cdk-blocks').settingApi;
+let secretApi: typeof import('cdk-blocks').secretApi;
+let observeApi: typeof import('cdk-blocks').observeApi;
+
+const serverPort: number = JSON.parse(readFileSync('package.json', 'utf-8')).blocks?.dev?.port ?? 3000;
+const testUrl = process.env.TEST_URL?.replace(/\/$/, '') || undefined;
+const readinessUrl = `http://localhost:${serverPort}/.blocks-sandbox/config.json`;
+const baseUrl = testUrl ?? `http://localhost:${serverPort}`;
+
+const username = `testuser-${Date.now().toString(36)}@example.com`;
+const password = 'TestPass123!';
+
+// ─── Setup (don't touch) ─────────────────────────────────────────────────────
+
+// Wait for the CDK Blocks server to be ready without depending on the sample API.
+async function waitForServer() {
+  for (let i = 0; i < 30; i++) {
+    try {
+      const response = await fetch(readinessUrl);
+      if (response.ok) return;
+    } catch {
+      // The server is not listening yet.
+    }
+    await sleep(1000);
+  }
+  throw new Error(`Server not ready at ${readinessUrl}`);
+}
+
+test.before(async () => {
+  // Use existing dev server if running, otherwise start one
+  if (!testUrl && !await isServerRunning(serverPort)) {
+    server = spawn('npm', ['run', 'dev:server'], {
+      cwd: process.cwd(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: !isWin,
+      shell: isWin,
+      env: { ...process.env, NODE_OPTIONS: '' },
+    });
+    server.unref();
+  }
+
+  // A deployed app (TEST_URL) has no dev server to wait for.
+  if (!testUrl) await waitForServer();
+
+  // Pin the client to the app under test. Only now: a dev server started above must not inherit it.
+  process.env.BLOCKS_API_URL = `${testUrl ?? `http://localhost:${serverPort}`}/cdk-blocks/api`;
+
+  // Import the client only once the server answers: the dev server regenerates
+  // cdk-blocks/client.js before it listens, so an earlier import could load a
+  // stale client that lacks namespaces exported since the last generation.
+  app = await import('cdk-blocks');
+  ({ authApi, authDemoApi, kvApi, dbApi, realtimeApi, jobApi, cronApi, computeApi, kbApi, emailApi, settingApi, secretApi, observeApi } = app);
+});
+
+// Signal the dev server's process group; signal 0 only reports whether any of it is still alive.
+function signalServer(pid: number, signal: NodeJS.Signals | 0) {
+  try {
+    process.kill(-pid, signal);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForServerExit(pid: number, ms: number) {
+  for (const deadline = Date.now() + ms; signalServer(pid, 0); await sleep(100)) {
+    if (Date.now() >= deadline) return false;
+  }
+  return true;
+}
+
+// The dev server shuts down gracefully, so wait for it to exit: it can still be
+// writing to the app's directory when this file ends and the caller removes it.
+test.after(async () => {
+  if (!server?.pid) return;
+  if (isWin) {
+    spawnSync('taskkill', ['/pid', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
+    return;
+  }
+  if (!signalServer(server.pid, 'SIGTERM') || await waitForServerExit(server.pid, 15_000)) return;
+  signalServer(server.pid, 'SIGKILL');
+  await waitForServerExit(server.pid, 2_000);
+});
+
+// ─── App readiness (independent of the sample API) ────────────────────────────
+
+test('app: server serves its AWS CDK Blocks config', { skip: testUrl && 'TEST_URL targets a deployed app' }, async () => {
+  const response = await fetch(readinessUrl);
+  assert.ok(response.ok, `expected ${readinessUrl} to respond ok`);
+});
+
+// ─── Core: RawRoute ───────────────────────────────────────────────────────────
+
+test('RawRoute: /cafe/health answers plain JSON', async () => {
+  const res = await fetch(`${baseUrl}/cafe/health`);
+  assert.ok(res.ok);
+  const body = await res.json();
+  assert.strictEqual(body.ok, true);
+});
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+
+test('Auth: protected methods reject signed-out callers', async () => {
+  assert.strictEqual(await authDemoApi.whoAmI(), null);
+  await assert.rejects(() => authDemoApi.memberSecret(), (e: unknown) => isBlocksError(e, 'NotAuthenticatedException'));
+});
+
+test('Auth: sign up, confirm with the code, signed in', async () => {
+  const s1 = await authApi.setAuthState({ action: 'signUp', username, password });
+  assert.strictEqual(s1.state, 'confirmingSignUp');
+  await authApi.setAuthState({ action: 'confirmSignUp', username, code: await getLastAuthCode(username) });
+  const s2 = await authApi.setAuthState({ action: 'autoSignIn', username });
+  assert.strictEqual(s2.state, 'signedIn');
+  const me = await authDemoApi.whoAmI();
+  assert.strictEqual(me?.email, username);
+});
+
+test('Auth: requireRole — 403 until the user joins "staff"', async () => {
+  await assert.rejects(() => authDemoApi.staffOnly(), (e: unknown) => isBlocksError(e, 'NotAuthorizedException'));
+  if (testUrl) return;
+  await authDemoApi.becomeStaff();
+  const memo = await authDemoApi.staffOnly();
+  assert.match(memo.message, /milk/);
+});
+
+// ─── KVStore ──────────────────────────────────────────────────────────────────
+
+test('KVStore: menu is seeded and queryable by category', async () => {
+  const all = await kvApi.listMenu();
+  assert.ok(all.length >= 6);
+  const coffee = await kvApi.listMenu('coffee');
+  assert.ok(coffee.every((m) => m.category === 'coffee'));
+});
+
+test('KVStore: add, like (conditional write) and delete', async () => {
+  const item = await kvApi.addItem('tea', 'Earl Grey', 'tea', 400);
+  const liked = await kvApi.like('tea', item.itemId);
+  assert.strictEqual(liked.likes, 1);
+  await kvApi.deleteItem('tea', item.itemId);
+  assert.ok(!(await kvApi.listMenu('tea')).some((m) => m.itemId === item.itemId));
+});
+
+test('KVStore: the schema rejects invalid input', async () => {
+  await assert.rejects(() => kvApi.addItem('tea', '', 'tea', -1));
+  // icon must be one of the names the schema allows
+  await assert.rejects(() => kvApi.addItem('tea', 'Chai', 'teapot' as never, 400));
+});
+
+// ─── Database + Realtime ──────────────────────────────────────────────────────
+
+test('Database: an order is written in a transaction and broadcast on Realtime', async () => {
+  const channel = await realtimeApi.subscribeBoard();
+  let received: { kind: string; text: string } | null = null;
+  const sub = channel.subscribe((m) => { if (m.kind === 'order') received = m; });
+  await sub.established;
+  const order = await dbApi.placeOrder('Tester', [{ item: 'Latte', qty: 2 }, { item: 'Croissant', qty: 1 }]);
+  assert.strictEqual(order.total, 480 * 2 + 320);
+  const recent = await dbApi.recentOrders();
+  assert.ok(recent.some((o) => o.id === order.orderId && o.total === order.total));
+  const sales = await dbApi.salesByItem();
+  assert.ok(sales.some((s) => s.item === 'Latte'));
+  for (let i = 0; i < 50 && !received; i++) await sleep(100);
+  sub.unsubscribe();
+  assert.ok(received, 'expected an order message on the board');
+});
+
+test('Realtime: a page opened after an order still sees it in the board history', async () => {
+  const order = await dbApi.placeOrder('Latecomer', [{ item: 'Latte', qty: 1 }]);
+  const history = await realtimeApi.recentBoard();
+  assert.ok(history.length <= 20);
+  assert.ok(history.some((m) => m.kind === 'order' && m.text.includes(order.orderId)), 'expected the order in the history');
+  assert.ok(history.every((m, i) => i === 0 || history[i - 1].at >= m.at), 'expected newest first');
+});
+
+test('Database: unknown items are rejected (whole order rolls back)', async () => {
+  await assert.rejects(() => dbApi.placeOrder('Tester', [{ item: 'Pizza', qty: 1 }]), (e: unknown) => isBlocksError(e, 'UnknownItem'));
+});
+
+// ─── AsyncJob ─────────────────────────────────────────────────────────────────
+
+test('AsyncJob: a brew job goes queued → complete; a burnt one fails', async () => {
+  const ok = await jobApi.brew('Latte', false);
+  const bad = await jobApi.brew('Espresso', true);
+  let okState = '', badState = '';
+  for (let i = 0; i < 60 && (okState !== 'complete' || badState !== 'failed'); i++) {
+    await sleep(500);
+    okState = (await jobApi.status(ok.jobId))?.state ?? '';
+    badState = (await jobApi.status(bad.jobId))?.state ?? '';
+  }
+  assert.strictEqual(okState, 'complete');
+  assert.strictEqual(badState, 'failed');
+});
+
+// ─── CronJob / Compute ────────────────────────────────────────────────────────
+
+test('CronJob: run the handlers now', async () => {
+  const run = await cronApi.runNow('daily-report');
+  assert.strictEqual(run.trigger, 'manual');
+  const runs = await cronApi.lastRuns();
+  assert.ok(runs.dailyReport);
+});
+
+test('Compute: the execution environment starts once and is reused for the next order', async () => {
+  const first = await computeApi.takeOrder();
+  const second = await computeApi.takeOrder();
+  assert.equal(second.instanceId, first.instanceId);
+  assert.equal(second.startedAt, first.startedAt);
+  assert.equal(second.servedByThisInstance, first.servedByThisInstance + 1);
+  assert.equal(second.coldStart, false);
+  if (second.deployment !== 'local') assert.equal(second.memoryMb, 512);
+});
+
+// ─── KnowledgeBase ────────────────────────────────────────────────────────────
+
+test('KnowledgeBase: retrieves FAQ chunks in English and Japanese', async () => {
+  const en = await kbApi.search('Which drinks contain milk?', 'en');
+  assert.ok(en.length > 0 && /milk/i.test(en[0].text));
+  const ja = await kbApi.search('営業時間', 'ja');
+  assert.ok(ja.length > 0 && /営業/.test(ja[0].text));
+});
+
+// ─── EmailClient ──────────────────────────────────────────────────────────────
+
+test('EmailClient: sends a receipt to the signed-in user and rate-limits', async () => {
+  const sent = await emailApi.sendReceipt();
+  assert.strictEqual(sent.to, username);
+  await assert.rejects(() => emailApi.sendReceipt(), (e: unknown) => isBlocksError(e, 'TooManyEmails'));
+  const outbox = await emailApi.myOutbox();
+  assert.strictEqual(outbox[0].messageId, sent.messageId);
+});
+
+// ─── AppSetting / Secret ──────────────────────────────────────────────────────
+
+test('AppSetting: read and update the café status', async () => {
+  const before = await settingApi.get();
+  const after = await settingApi.update(!before.open, 'Test banner');
+  assert.strictEqual(after.open, !before.open);
+  await settingApi.update(before.open, before.banner);
+});
+
+test('Secret: store a key and only see a masked preview', async () => {
+  await secretApi.setPaymentKey('sk_test_1234567890');
+  const status = await secretApi.status();
+  assert.strictEqual(status.configured, true);
+  assert.ok(status.preview?.startsWith('sk_t') && !status.preview.includes('1234567890'));
+  const signed = await secretApi.signReceipt('hello');
+  assert.match(signed.signature, /^[0-9a-f]{64}$/);
+});
+
+// ─── Logger / Metrics / Tracer ────────────────────────────────────────────────
+
+test('Logger: a written line shows up in recent logs', async () => {
+  const line = await observeApi.writeLog('warn', 'Out of oat milk');
+  const recent = await observeApi.recentLogs();
+  assert.strictEqual(recent[0].message, line.message);
+});
+
+test('Metrics: serving a cup increments the counter', async () => {
+  const before = (await observeApi.counters()).CupsServed;
+  const after = await observeApi.serveCup('Latte');
+  assert.ok(after.total > before);
+});
+
+test('Tracer: a traced latte has nested segments locally', async () => {
+  const trace = await observeApi.makeLatteTraced();
+  assert.ok(trace.traceId);
+  if (!testUrl) assert.ok(trace.segments);
+});

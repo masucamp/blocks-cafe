@@ -1,0 +1,124 @@
+# Blocks Café — a tour of every AWS CDK Blocks Building Block
+
+[日本語](./README.md)
+
+A demo app that lets you try **every Building Block** of [AWS CDK Blocks](https://github.com/aws/cdk-blocks) (v1.0) in one place.
+It tells the story of a small café, "Blocks Café", from getting ready to open to opening on AWS, in 6 chapters and 20 pages. You play the owner and grow the café. Each page brings one problem and solves it with one block, so reading from page 1 in order explains the blocks one at a time.
+
+- **No AWS account needed**: `npm run dev` runs every block with its local mock
+- **UI in 7 languages**: 日本語 / English / 简体中文 / 한국어 / Español / Français / Deutsch (switch at the top right)
+- Every page shows its problem, what the block does, its job in the café, how it behaves locally, what it becomes on AWS, and the actual code
+- **See how the blocks work together**: an order placed with Database appears on the Realtime order board, in the EmailClient receipt and in the Metrics counts. Each page shows its real connections and links to those pages
+- The sidebar numbers the pages by chapter and ticks the ones you have seen; Continue on the overview picks up at the first page not seen yet
+
+## Building Blocks in this app
+
+`Hosting` and `Pipeline` are deploy-time CDK constructs, and the Core row (`ApiNamespace` and the others) comes from the core primitives in `@aws-cdk-blocks/core`. They are not Building Blocks, but the app shows them too.
+
+| Chapter | Block | Job in Blocks Café | On AWS |
+|---|---|---|---|
+| 1 Getting ready to open | `ApiNamespace` / `ApiError` / `RawRoute` | Typed RPC, typed errors, plain HTTP such as `/cafe/health` | API Gateway + Lambda |
+| 1 Getting ready to open | `KVStore` | Menu (query by category, likes with optimistic locking) | DynamoDB |
+| 1 Getting ready to open | `Auth` | Sign-up / sign-in, `requireAuth` (401), `requireRole` (403) | Cognito |
+| 1 Getting ready to open | `AppSetting` | Open/closed sign and banner | SSM Parameter Store |
+| 1 Getting ready to open | `Secret` | Payment key (masked) and receipt-signing key | Secrets Manager |
+| 2 Open for business | `Database` | Orders (transactions, JOIN, GROUP BY, SQL migrations) | Aurora DSQL |
+| 2 Open for business | `Realtime` | Live order board (instant updates in every tab, recent history in a KVStore) | API Gateway WebSocket |
+| 2 Open for business | `AsyncJob` | Brewing drinks in the background (retries, status) | SQS + Lambda |
+| 2 Open for business | `EmailClient` | Receipts by email | SES |
+| 2 Open for business | `FileBucket` | Photo gallery (presigned uploads) | S3 |
+| 3 Rush hour and automation | `Compute` | An API on its own 512 MB Lambda | Lambda / Fargate |
+| 3 Rush hour and automation | `CronJob` | Cleaning every minute, sales report at 9:00 JST | EventBridge Scheduler |
+| 4 AI staff | `KnowledgeBase` | Café FAQ search (Japanese and English Markdown) | Bedrock Knowledge Bases |
+| 4 AI staff | `Agent` | AI barista (tool calls, approval, streaming) | Bedrock |
+| 5 Keeping an eye on the café | `Logger` / `Metrics` / `Tracer` / `Dashboard` | Structured logs, custom metrics, a trace waterfall, a dashboard | CloudWatch / X-Ray |
+| 6 Opening the café on AWS | `Hosting` / `Pipeline` | Serving the frontend, CI/CD from GitHub | CloudFront + S3 / CodePipeline |
+
+## Run it
+
+You need **Node.js 22+** and npm 10+ (no Docker, no database server).
+
+```bash
+git clone https://github.com/masucamp/blocks-cafe.git
+cd blocks-cafe
+npm install
+npm run dev
+```
+
+Open <http://localhost:3000>.
+
+- **Signing in**: some demos (FileBucket, Agent, EmailClient, …) need a user. Use "Create Account" with any email (e.g. `you@example.com`) and a password. No email is sent locally — **the 6-digit code is printed in the `npm run dev` terminal** (`[auth] signUp code for ...`).
+- **Agent (AI barista)**: locally a deterministic "canned" model answers (in English) and calls a tool when your message contains `menu`, `faq` or `order`. Use the suggestion buttons.
+- **CronJob**: the first `rate(1 minute)` run happens about 60 s after start. "Run now" works too.
+- **Realtime**: open the order board in two tabs; orders and announcements appear in both.
+
+### Tests
+
+```bash
+npm run test:e2e         # API tests: call every block through the typed client (21)
+npm run test:ui:install  # download Chromium for the UI tests (first time only, about 130 MB)
+npm run test:ui          # UI tests: drive the app in a browser with Playwright (23)
+npm test                 # both of the above
+npm run typecheck
+```
+
+The UI tests check that every page opens without errors in Japanese and English, that messages already on screen change when you switch the language, that ordering, sign-in and the other demos behave as expected, and that the pages can be followed in story order. Both suites start the dev server when it is not running and stop it afterwards.
+
+### Reset local data
+
+Local data (users, menu, orders, photos, …) lives in `.cdk-blocks/local/data/`. Stop the server with `npm run dev:stop`, then delete that folder.
+
+## Project layout
+
+```
+cdk-blocks/
+  index.ts              Backend: every block and its API (start reading here)
+  index.cdk.ts          CDK app for deployment (BlocksStack + Hosting)
+  pipeline.cdk.ts       CI/CD pipeline (optional)
+  migrations/orders/    SQL migrations for Database
+  knowledge/{en,ja}/    Documents for KnowledgeBase
+src/
+  App.tsx               Layout, sidebar, language switcher
+  catalog.ts            Block list and code excerpts
+  pages/                One demo page per block
+  i18n/locales/         UI translations (en is the source, 7 languages)
+test/e2e.test.ts        API tests
+test/ui/                UI tests (Playwright)
+```
+
+The frontend imports the backend directly (`import { kvApi } from 'cdk-blocks'`) and calls it like typed functions — no REST paths, no code generation.
+
+## Deploy to AWS (optional)
+
+> This creates real AWS resources that cost money (Aurora DSQL, Bedrock, CloudFront, a CloudWatch dashboard, …). Delete them when you are done.
+
+1. Configure AWS credentials (for example `aws login`) and bootstrap CDK once (the deploy prints the command).
+2. Set environment variables:
+   - `CAFE_FROM_EMAIL`: an SES-verified sender (otherwise `noreply@example.com` is used and sending fails)
+   - `CAFE_ALLOWED_ORIGINS`: comma-separated origins allowed by the FileBucket CORS rules. Set it to the site URL printed by the first deploy, then deploy again.
+3. For the Agent, enable access to Anthropic models in Amazon Bedrock.
+4. Deploy:
+
+```bash
+npm run sandbox          # your own dev environment on AWS (watches for changes)
+npm run sandbox:destroy
+
+npm run deploy           # production stack (with Hosting)
+npm run destroy
+```
+
+Warnings printed at synth time (the `example.com` sender, an alarm topic with no subscriber, …) are about the demo defaults. Follow them before you use this for anything real.
+
+### Pipeline (CI/CD)
+
+`cdk-blocks/pipeline.cdk.ts` defines a pipeline that deploys the app whenever `main` changes on GitHub.
+
+1. Create an AWS CodeConnections connection to GitHub in the console and approve it.
+2. `npm run pipeline:deploy -- -c connectionArn=<connection ARN>` (add `-c repo=<owner>/<repo>` for a fork).
+
+## Notes
+
+- Tested with AWS CDK Blocks **1.0.x**.
+- The AWS CDK Blocks CLI sends usage telemetry. Opt out with `export CDK_DISABLE_CLI_TELEMETRY=1` (see the notice printed by the first `npm run dev`).
+- Read any block's docs with `npm run docs <Block>` (e.g. `npm run docs KVStore`).
+- `AGENTS.md` is the AWS CDK Blocks app guide for coding agents that ships with the template.

@@ -1,0 +1,147 @@
+/**
+ * The demos behave the way a user expects: what they can click, what they see
+ * afterwards, and that messages follow a language switch.
+ */
+import { expect, test } from '@playwright/test';
+import { openIn, signUp, switchLanguage, trackErrors } from './helpers';
+
+test.describe('Database', () => {
+  test('ordering needs at least one item, then shows the total and the result', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'en', 'database');
+    const order = page.getByRole('button', { name: 'Place order' });
+
+    // Nothing picked: the button is disabled and the page says what to do.
+    await expect(order).toBeDisabled();
+    await expect(page.getByText('Choose at least one item.')).toBeVisible();
+    await expect(page.locator('.order-total')).toHaveText('Total: ¥0');
+
+    // Pick two lattes.
+    const latte = page.locator('.order-line', { hasText: /^\s*Latte/ });
+    await latte.getByRole('button', { name: '＋' }).click();
+    await latte.getByRole('button', { name: '＋' }).click();
+    await expect(page.locator('.order-total')).toHaveText('Total: ¥960');
+    await expect(order).toBeEnabled();
+
+    await order.click();
+    await expect(page.locator('p.success')).toContainText(/Order #\w+ placed — ¥960/);
+    await expect(page.locator('.order-total')).toHaveText('Total: ¥0');
+    expect(errors).toEqual([]);
+  });
+
+  test('the result message follows a language switch', async ({ page }) => {
+    await openIn(page, 'en', 'database');
+    await page.locator('.order-line', { hasText: /^\s*Espresso/ }).getByRole('button', { name: '＋' }).click();
+    await page.getByRole('button', { name: 'Place order' }).click();
+    await expect(page.locator('p.success')).toContainText('placed');
+
+    await switchLanguage(page, 'ja');
+    await expect(page.locator('p.success')).toContainText(/注文 #\w+ を受け付けました（¥380）/);
+    await expect(page.getByRole('button', { name: '注文する' })).toBeDisabled();
+  });
+});
+
+test.describe('KVStore', () => {
+  test('add an item with an icon, like it (message follows the language) and delete it', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'en', 'kvstore');
+    const name = `UI Tea ${Date.now().toString(36)}`;
+
+    await page.getByRole('combobox', { name: 'Category' }).selectOption('tea');
+    await page.getByRole('button', { name: 'tea', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'tea', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('textbox', { name: 'Name' }).fill(name);
+    await page.getByRole('button', { name: 'Add to menu' }).click();
+
+    const item = page.locator('.menu-item', { hasText: name });
+    await expect(item).toBeVisible();
+    await expect(item.locator('.menu-icon svg')).toHaveClass(/lucide-leaf/);
+
+    await item.getByRole('button', { name: 'Like' }).click();
+    await expect(item.getByRole('button', { name: 'Like' })).toHaveText('1');
+    await expect(page.getByText('Liked after 1 attempt(s)')).toBeVisible();
+
+    await switchLanguage(page, 'ja');
+    await expect(page.getByText('1 回目の書き込みでいいねを保存しました')).toBeVisible();
+
+    await item.getByRole('button', { name: '削除' }).click();
+    await expect(item).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('AsyncJob', () => {
+  test('a normal job completes; a job set to fail is retried and ends as failed', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openIn(page, 'en', 'asyncjob');
+    const submit = page.getByRole('button', { name: 'Brew in the background' });
+
+    await submit.click();
+    await page.getByRole('checkbox', { name: /Fail on purpose/ }).check();
+    await submit.click();
+
+    const jobs = page.locator('.job-list li');
+    await expect(jobs).toHaveCount(2);
+    // Newest first: [0] fails on purpose, [1] is the normal one.
+    await expect(jobs.nth(1)).toHaveClass(/complete/, { timeout: 30_000 });
+    await expect(jobs.nth(0)).toHaveClass(/failed/, { timeout: 60_000 });
+    await expect(jobs.nth(0)).toContainText('Failed on purpose');
+  });
+});
+
+test.describe('Core', () => {
+  test('a caught ApiError is shown in the current language', async ({ page }) => {
+    await openIn(page, 'en', 'core');
+    await page.getByRole('button', { name: 'Like an item that does not exist' }).click();
+    await expect(page.getByText('Caught: name = MenuItemNotFound, status = 404')).toBeVisible();
+    await switchLanguage(page, 'ja');
+    await expect(page.getByText('受け取ったエラー: name = MenuItemNotFound, status = 404')).toBeVisible();
+  });
+});
+
+test.describe('Auth', () => {
+  test('sign up, see protected results, sign out', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'en', 'auth');
+    await expect(page.getByText('Signed out').first()).toBeVisible();
+
+    // Signed out: the member-only method answers 401.
+    await page.getByRole('button', { name: /memberSecret\(\)/ }).click();
+    await expect(page.getByText(/NotAuthenticatedException \(401\)/)).toBeVisible();
+
+    const email = await signUp(page);
+    await page.getByRole('button', { name: /memberSecret\(\)/ }).click();
+    await expect(page.getByText('Members get 10% off today!')).toBeVisible();
+    await page.getByRole('button', { name: /staffOnly\(\)/ }).click();
+    await expect(page.getByText(/NotAuthorizedException \(403\)/)).toBeVisible();
+
+    const currentUser = page.locator('.card', { has: page.getByRole('heading', { name: 'Current user' }) });
+    await expect(currentUser).toContainText(email);
+
+    await page.getByRole('button', { name: /sign out/i }).first().click();
+    await expect(currentUser).toContainText('Signed out');
+    await expect(currentUser).not.toContainText(email);
+    await expect(page.locator('.account')).not.toContainText(email);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe('Compute', () => {
+  test('orders go to one running environment: the second order reuses it; the explanation follows the language', async ({ page }) => {
+    await openIn(page, 'en', 'compute');
+    await expect(page.getByTestId('compute-station')).toContainText('no order sent yet');
+    const send = page.getByRole('button', { name: 'Send an order' });
+    await send.click();
+    await expect(page.getByTestId('compute-log').locator('li')).toHaveCount(1);
+    await send.click();
+    const rows = page.getByTestId('compute-log').locator('li');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(1)).toHaveClass(/warm/);
+    await expect(rows.nth(1)).toContainText('Reused');
+    await expect(page.getByTestId('compute-station')).toContainText('running');
+    await expect(page.getByTestId('compute-explain')).toContainText('Running locally');
+    await switchLanguage(page, 'ja');
+    await expect(rows.nth(1)).toContainText('再利用');
+    await expect(page.getByTestId('compute-explain')).toContainText('ローカルで実行中です');
+  });
+});
