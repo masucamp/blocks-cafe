@@ -37,8 +37,13 @@ export const BLOCKS: BlockInfo[] = [
 });
 
 menu.query({ where: { category: { equals: 'coffee' } } });
-await menu.put(key, { ...item, likes: item.likes + 1, version: item.version + 1 },
-  { ifFieldEquals: { version: item.version } });  // optimistic locking`,
+try {
+  await menu.put(key, { ...item, likes: item.likes + 1, version: item.version + 1 },
+    { ifFieldEquals: { version: item.version } });  // optimistic locking
+} catch (e) {
+  if (!isBlocksError(e, KVStoreErrors.ConditionalCheckFailed)) throw e;
+  // someone else wrote first: read the item again and retry
+}`,
   },
   {
     id: 'database', className: 'Database', icon: Database, aws: 'Amazon Aurora DSQL (PostgreSQL)', pkg: '@aws-cdk-blocks/bb-database',
