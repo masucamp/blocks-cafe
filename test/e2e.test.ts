@@ -290,6 +290,15 @@ test('CronJob: run the handlers now', async () => {
   assert.ok(runs.dailyReport);
 });
 
+test('CronJob: runs at the same moment are all counted (conditional write on count)', async () => {
+  // Locally KVStore handles one request at a time, so this cannot reproduce the race (there is no
+  // KVStore conflict simulator); it checks that the conditional write still counts every run.
+  // daily-report is scheduled once a day, so nothing else runs it during the test.
+  const before = (await cronApi.lastRuns()).dailyReport?.count ?? 0;
+  await Promise.all(Array.from({ length: 3 }, () => cronApi.runNow('daily-report')));
+  assert.strictEqual((await cronApi.lastRuns()).dailyReport?.count, before + 3);
+});
+
 test('Compute: the execution environment starts once and is reused for the next order', async () => {
   const first = await computeApi.takeOrder();
   const second = await computeApi.takeOrder();
@@ -319,6 +328,17 @@ test('EmailClient: sends a receipt to the signed-in user and rate-limits', async
   await assert.rejects(() => emailApi.sendReceipt(), (e: unknown) => isBlocksError(e, 'TooManyRequests'));
   const outbox = await emailApi.myOutbox();
   assert.strictEqual(outbox[0].messageId, sent.messageId);
+});
+
+test('EmailClient: the receipt HTML escapes &, < and > (local mail file)', { skip: testUrl && 'reads the local mail file' }, async () => {
+  const customer = await signedInCustomer(); // a fresh user: the main one just used its email slot
+  await customer.dbApi.placeOrder(crypto.randomUUID(), 'Tom & <Jerry>', [{ item: 'Latte', qty: 1 }]);
+  const sent = await customer.emailApi.sendReceipt();
+  assert.match(sent.body, /Tom & <Jerry>/);
+  const mails: { messageId: string; html?: string }[] = JSON.parse(readFileSync('.cdk-blocks/local/data/cafe-mailer/emails.json', 'utf-8'));
+  const html = mails.find((m) => m.messageId === sent.messageId)?.html ?? '';
+  assert.match(html, /Tom &amp; &lt;Jerry&gt;/);
+  assert.doesNotMatch(html, /<Jerry>|&amp;lt;/);
 });
 
 // ─── Per-user limits ──────────────────────────────────────────────────────────
@@ -454,6 +474,14 @@ test('Logger: a written line shows up in recent logs', async () => {
   const line = await observeApi.writeLog('warn', 'Out of oat milk');
   const recent = await observeApi.recentLogs();
   assert.strictEqual(recent[0].message, line.message);
+});
+
+test('Logger: lines written at the same moment are all kept (conditional write on version)', async () => {
+  // As in the CronJob test, this cannot reproduce the race locally; it checks that every line is kept.
+  const tag = Date.now().toString(36);
+  await Promise.all(Array.from({ length: 5 }, (_, i) => observeApi.writeLog('info', `Concurrent ${tag} ${i}`)));
+  const kept = (await observeApi.recentLogs()).filter((l) => l.message.startsWith(`Concurrent ${tag} `));
+  assert.strictEqual(kept.length, 5);
 });
 
 test('Metrics: serving a cup increments the counter', async () => {

@@ -63,6 +63,9 @@ const scope = new Scope('cafe');
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const newId = () => randomUUID().slice(0, 8);
 
+/** Text for an HTML body: `&` first, so the `&` of `&lt;` is not escaped again. */
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 /**
  * True only when a conditional KVStore write lost to another writer: read again and retry.
  * Any other error (a schema failure, a network error) is rethrown, not retried.
@@ -120,8 +123,14 @@ const logLineSchema = z.object({
   timestamp: z.string(),
 });
 type LogLine = z.infer<typeof logLineSchema>;
-/** One item, 'recent', holds the last 20 lines. */
-const recentLogs = new KVStore(scope, 'recent-logs', { schema: z.object({ lines: z.array(logLineSchema).max(20) }) });
+/**
+ * One item, 'recent', holds the last 20 lines. `version` goes up with every write, so a write can
+ * check that nobody changed the list since it was read (as boardHistory does). Items saved before
+ * `version` existed have none.
+ */
+const recentLogs = new KVStore(scope, 'recent-logs', {
+  schema: z.object({ version: z.number().int().min(1).optional(), lines: z.array(logLineSchema).max(20) }),
+});
 // Only the app writes the counters, so they stay plain numbers.
 const counters = new KVStore<number>(scope, 'counters');
 
@@ -131,7 +140,20 @@ async function recentLogLines(): Promise<LogLine[]> {
 }
 
 async function remember(line: LogLine) {
-  await recentLogs.put('recent', { lines: [line, ...(await recentLogLines())].slice(0, 20) });
+  // No atomic append: write only if nobody changed the list since we read it, else read again.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const current = await recentLogs.get('recent');
+    const next = { version: (current?.version ?? 0) + 1, lines: [line, ...(current?.lines ?? [])].slice(0, 20) };
+    try {
+      if (current === null) await recentLogs.put('recent', next, { ifNotExists: true });
+      else if (current.version === undefined) await recentLogs.put('recent', next); // a list saved before `version`: upgrade it once
+      else await recentLogs.put('recent', next, { ifFieldEquals: { version: current.version } });
+      return;
+    } catch (e: unknown) {
+      if (!lostWriteRace(e)) throw e;
+    }
+  }
+  log.warn('Recent logs are busy; line not kept', { level: line.level });
 }
 
 async function bump(name: string, by = 1) {
@@ -704,10 +726,20 @@ type CronRun = { job: string; trigger: 'schedule' | 'manual'; at: string; count:
 const cronRuns = new KVStore<CronRun>(scope, 'cron-runs');
 
 async function recordRun(job: string, trigger: CronRun['trigger'], note: string) {
-  const previous = await cronRuns.get(job);
-  const run: CronRun = { job, trigger, at: new Date().toISOString(), count: (previous?.count ?? 0) + 1, note };
-  await cronRuns.put(job, run);
-  return run;
+  // `count` goes up with every run, so it doubles as the version: write only if it is unchanged,
+  // else read again. A manual run and a scheduled run at the same moment both get counted.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const previous = await cronRuns.get(job);
+    const run: CronRun = { job, trigger, at: new Date().toISOString(), count: (previous?.count ?? 0) + 1, note };
+    try {
+      if (previous === null) await cronRuns.put(job, run, { ifNotExists: true });
+      else await cronRuns.put(job, run, { ifFieldEquals: { count: previous.count } });
+      return run;
+    } catch (e: unknown) {
+      if (!lostWriteRace(e)) throw e;
+    }
+  }
+  throw new ApiError('Too many runs at once. Try again.', 409, { name: 'RunConflict', retriable: true });
 }
 
 async function cleaningTask(trigger: CronRun['trigger']) {
@@ -944,7 +976,7 @@ export const emailApi = new ApiNamespace(scope, 'emailApi', (context) => ({
     const body = ['Thank you for visiting Blocks Café!', '', receipt].join('\n');
     // Only a mail that will really go out takes a slot.
     await takeSlot('email', user.userSub);
-    const { messageId } = await mailer.send({ to, subject, body, html: `<pre>${body.replace(/</g, '&lt;')}</pre>` });
+    const { messageId } = await mailer.send({ to, subject, body, html: `<pre>${escapeHtml(body)}</pre>` });
     await outbox.put({ userSub: user.userSub, sentAt: Date.now() }, { messageId, to, subject });
     return { messageId, to, subject, body };
   },
