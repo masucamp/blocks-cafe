@@ -1,9 +1,9 @@
 import { Check, Coffee, House, Languages, Menu } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { authApi, observeApi, settingApi } from 'cdk-blocks';
-import { AccountMenuBar, onAuthChange } from 'aws-cdk-blocks/ui';
+import { onAuthChange } from 'aws-cdk-blocks/ui';
 import { CHAPTERS, STORY, blockById, type BlockId } from './catalog';
-import { STATUS_EVENT, UserContext, blockLabel, useVisited, type User } from './components';
+import { AccountMenu, STATUS_EVENT, UserContext, blockLabel, useVisited, type User } from './components';
 import { LOCALES, useI18n, type Locale, type MessageKey } from './i18n';
 import { Overview } from './pages/Overview';
 import { KVStorePage } from './pages/KVStorePage';
@@ -84,12 +84,8 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [env, setEnv] = useState<string>('');
   const [navOpen, setNavOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
   const visited = useVisited();
 
-  useEffect(() => {
-    if (menuRef.current && !menuRef.current.hasChildNodes()) menuRef.current.appendChild(AccountMenuBar(authApi));
-  }, []);
   useEffect(() => onAuthChange(authApi, (u) => setUser(u)), []);
   useEffect(() => {
     observeApi.environment().then((e) => setEnv(e.deployment)).catch(() => setEnv('?'));
@@ -119,7 +115,7 @@ export function App() {
               ))}
             </select>
           </label>
-          <div ref={menuRef} className="account" />
+          <AccountMenu user={user} />
         </div>
       </header>
 
