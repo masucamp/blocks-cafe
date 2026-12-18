@@ -1030,8 +1030,13 @@ export const observeApi = new ApiNamespace(scope, 'observeApi', () => ({
 
   /** Metrics: emits a CloudWatch metric (EMF). The counter copy is only for this UI. */
   async serveCup(drink: string) {
-    [drink] = parseArgs(z.tuple([z.string().max(100)]), [drink]);
-    metrics.emit('CupsServed', 1, { unit: 'Count', dimensions: { drink: drink.slice(0, 30) || 'Coffee' } });
+    [drink] = parseArgs(z.tuple([z.string().min(1).max(100)]), [drink]);
+    // Each dimension value is a separate custom metric, billed monthly, so the value comes from the
+    // menu (which only staff change), never from the caller: the Metrics docs' "keep dimension
+    // cardinality low".
+    const item = await findMenuItem(drink);
+    if (!item) throw new ApiError(`Unknown item: ${drink}`, 400, { name: 'UnknownItem' });
+    metrics.emit('CupsServed', 1, { unit: 'Count', dimensions: { drink: item.name } });
     return { total: await bump('CupsServed') };
   },
   async counters() {
