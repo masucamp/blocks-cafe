@@ -204,6 +204,15 @@ test('Realtime: a page opened after an order still sees it in the board history'
   assert.ok(history.every((m, i) => i === 0 || history[i - 1].at >= m.at), 'expected newest first');
 });
 
+test('Database: a 20-line order is placed and its board message fits the 200-character schema', async () => {
+  const lines = Array.from({ length: 20 }, () => ({ item: 'Matcha Latte', qty: 1 }));
+  const order = await dbApi.placeOrder('Big table', lines);
+  assert.strictEqual(order.lines.length, 20);
+  const message = (await realtimeApi.recentBoard()).find((m) => m.text.includes(order.orderId));
+  assert.ok(message, 'expected the order in the board history');
+  assert.ok(message.text.length <= 200, `board message is ${message.text.length} characters`);
+});
+
 test('Database: unknown items are rejected (whole order rolls back)', async () => {
   await assert.rejects(() => dbApi.placeOrder('Tester', [{ item: 'Pizza', qty: 1 }]), (e: unknown) => isBlocksError(e, 'UnknownItem'));
 });

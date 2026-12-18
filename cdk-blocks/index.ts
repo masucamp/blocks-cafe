@@ -99,13 +99,27 @@ new Dashboard(scope, 'dashboard', {
 
 // Logger and Metrics have no read-back API, so the demo keeps a small copy of
 // recent log lines and counters in a KVStore to show them in the browser.
-type LogLine = { level: 'debug' | 'info' | 'warn' | 'error'; message: string; context: Record<string, unknown>; timestamp: string };
-const recentLogs = new KVStore<LogLine[]>(scope, 'recent-logs');
+// The log message comes from the user, so the store gets a schema (the block checks every put).
+const LOG_LEVELS = ['debug', 'info', 'warn', 'error'] as const;
+const logLineSchema = z.object({
+  level: z.enum(LOG_LEVELS),
+  message: z.string().max(120),
+  context: z.record(z.string(), z.unknown()),
+  timestamp: z.string(),
+});
+type LogLine = z.infer<typeof logLineSchema>;
+/** One item, 'recent', holds the last 20 lines. */
+const recentLogs = new KVStore(scope, 'recent-logs', { schema: z.object({ lines: z.array(logLineSchema).max(20) }) });
+// Only the app writes the counters, so they stay plain numbers.
 const counters = new KVStore<number>(scope, 'counters');
 
+async function recentLogLines(): Promise<LogLine[]> {
+  // Data saved before the schema existed is a bare array; it has no `lines`, so it reads as empty.
+  return (await recentLogs.get('recent'))?.lines ?? [];
+}
+
 async function remember(line: LogLine) {
-  const lines = (await recentLogs.get('recent')) ?? [];
-  await recentLogs.put('recent', [line, ...lines].slice(0, 20));
+  await recentLogs.put('recent', { lines: [line, ...(await recentLogLines())].slice(0, 20) });
 }
 
 async function bump(name: string, by = 1) {
@@ -276,24 +290,26 @@ export const kvApi = new ApiNamespace(scope, 'kvApi', () => ({
 // ═════════════════════════════════════════════════════════════════════════════
 // Realtime — the live order board (API Gateway WebSocket on AWS)
 // ═════════════════════════════════════════════════════════════════════════════
+const boardMessageSchema = z.object({
+  kind: z.enum(['order', 'brew', 'announce']),
+  text: z.string().max(200),
+  at: z.number(),
+});
+type BoardMessage = z.infer<typeof boardMessageSchema>;
+
 const realtime = new Realtime(scope, 'live', {
   namespaces: {
-    board: Realtime.namespace(
-      z.object({
-        kind: z.enum(['order', 'brew', 'announce']),
-        text: z.string().max(200),
-        at: z.number(),
-      }),
-    ),
+    board: Realtime.namespace(boardMessageSchema),
   },
 });
 const BOARD_CHANNEL = 'main';
 
-type BoardMessage = { kind: 'order' | 'brew' | 'announce'; text: string; at: number };
-
 // Realtime only delivers to pages that are subscribed right now. A page opened later reads
 // the last messages from this KVStore first, then keeps up through the channel.
-const boardHistory = new KVStore<{ version: number; messages: BoardMessage[] }>(scope, 'board-history');
+// It holds announcements users type, so it gets a schema: the same message schema as the channel.
+const boardHistory = new KVStore(scope, 'board-history', {
+  schema: z.object({ version: z.number().int(), messages: z.array(boardMessageSchema).max(20) }),
+});
 
 async function rememberBoard(message: BoardMessage) {
   // No atomic append: write only if nobody changed the list since we read it.
@@ -312,7 +328,8 @@ async function rememberBoard(message: BoardMessage) {
 }
 
 async function announce(kind: BoardMessage['kind'], text: string) {
-  const message: BoardMessage = { kind, text, at: Date.now() };
+  // A long order (up to 20 lines) can exceed the schema's 200 characters, so cut it here.
+  const message: BoardMessage = { kind, text: text.length > 200 ? `${text.slice(0, 199)}…` : text, at: Date.now() };
   await rememberBoard(message);
   await realtime.publish('board', BOARD_CHANNEL, message);
 }
@@ -462,10 +479,12 @@ export const fileApi = new ApiNamespace(scope, 'fileApi', (context) => ({
 // AsyncJob — brew a drink in the background (SQS + Lambda on AWS)
 // ═════════════════════════════════════════════════════════════════════════════
 const brewJob = new AsyncJob(scope, 'brew', {
+  // The drink name comes from the user: submit() rejects a payload that does not match.
+  schema: z.object({ drink: z.string().min(1).max(40), burn: z.boolean() }),
   trackStatus: true, // enables getStatus() / waitUntilComplete()
   maxRetries: 2, // total deliveries, including the first
   maxBatchingWindowSeconds: 0, // start right away on AWS
-  handler: async (payload: { drink: string; burn: boolean }, ctx) => {
+  handler: async (payload, ctx) => {
     log.info('Brewing started', { jobId: ctx.jobId, drink: payload.drink, attempt: ctx.receiveCount });
     const started = Date.now();
     await sleep(2500); // pretend the espresso machine is busy
@@ -812,7 +831,7 @@ export const observeApi = new ApiNamespace(scope, 'observeApi', () => ({
   /** Logger: writes one JSON line to stdout (CloudWatch Logs on AWS). */
   async writeLog(level: LogLine['level'], message: string) {
     // `level` picks the Logger method below, so only the four level names may pass.
-    [level, message] = parseArgs(z.tuple([z.enum(['debug', 'info', 'warn', 'error']), z.string().max(1000)]), [level, message]);
+    [level, message] = parseArgs(z.tuple([z.enum(LOG_LEVELS), z.string().max(1000)]), [level, message]);
     const text = message.slice(0, 120) || 'Hello from Blocks Café';
     const context = { table: Math.ceil(Math.random() * 8) };
     log[level](text, context);
@@ -821,7 +840,7 @@ export const observeApi = new ApiNamespace(scope, 'observeApi', () => ({
     return line;
   },
   async recentLogs() {
-    return (await recentLogs.get('recent')) ?? [];
+    return recentLogLines();
   },
 
   /** Metrics: emits a CloudWatch metric (EMF). The counter copy is only for this UI. */
