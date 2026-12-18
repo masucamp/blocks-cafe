@@ -149,7 +149,8 @@ td.num, th.num { text-align: right; white-space: nowrap; }
 .block-icon { display: inline-flex; color: var(--cafe-brown); line-height: 1; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 0 0 28px; }
 .facts > div { padding: 14px 16px; border-radius: var(--radius); background: var(--bb-color-surface-alt, #f4f6f9); }
-.facts dt { font-size: 0.8em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--bb-color-text-muted, #5f6b7a); }
+/* Not upper-cased: the headings name commands such as npm run dev, which must read as typed. */
+.facts dt { font-size: 0.8em; font-weight: 700; color: var(--bb-color-text-muted, #5f6b7a); }
 .facts dd { margin: 6px 0 0; font-size: 1em; line-height: 1.75; overflow-wrap: anywhere; }
 .section-title { margin: 24px 0 8px; }
 .card { padding: 18px 20px; margin-bottom: 16px; border: 1px solid var(--bb-color-border, #d5dbdb); border-radius: var(--radius); background: var(--bb-color-surface, #fff); }
@@ -272,22 +273,22 @@ button .lucide, .button .lucide { vertical-align: -0.2em; }
 .icon-choice { padding: 5px 7px; line-height: 0; }
 .icon-choice.active { background: var(--cafe-cream); border-color: var(--cafe-brown); color: var(--cafe-brown); }
 
-/* Sign-in dialog from aws-cdk-blocks/ui (AccountMenuBar): the dialog is already a card,
-   so drop the inner card's frame, and give the close button its own corner. */
-.bb-modal-content { padding: 44px 28px 28px; width: min(420px, calc(100vw - 32px)); }
-.bb-modal-content .bb-card { border: 0; box-shadow: none; padding: 0; background: transparent; }
-.bb-modal-close {
-  top: 10px; right: 10px; width: 32px; height: 32px;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 8px; font-size: 18px;
+/* Account menu in the header (AccountMenu in components.tsx) and its sign-in dialog.
+   The dialog is already a card, so the Authenticator's own card frame is dropped inside it. */
+.account { display: flex; align-items: center; gap: 10px; }
+.account-user { display: inline-flex; align-items: center; gap: 6px; font-size: 0.95em; }
+.signin-dialog {
+  position: relative; padding: 44px 28px 28px; width: min(420px, calc(100vw - 32px));
+  border: 1px solid var(--bb-color-border, #d5dbdb); border-radius: var(--radius); background: var(--bb-color-bg, #fff); color: inherit;
 }
-.bb-modal-close:hover { background: var(--bb-color-surface-alt, #f4f6f9); color: var(--bb-color-text, #16191f); }
-.bb-modal-close:focus-visible { outline: 2px solid var(--cafe-brown); outline-offset: 2px; }
-
-/* AccountMenuBar is built as a full-width bar (grey background, bottom border, padding).
-   Here it sits inside the header, so it takes the header's look instead. */
-.account .bb-menubar { background: transparent; border: 0; padding: 0; gap: 10px; }
-.account .bb-menubar-username { font-size: 0.95em; }
+.signin-dialog::backdrop { background: rgba(43, 29, 20, 0.45); }
+.signin-dialog .bb-card { border: 0; box-shadow: none; padding: 0; background: transparent; }
+.dialog-close {
+  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 8px;
+}
+.dialog-close:hover { background: var(--bb-color-surface-alt, #f4f6f9); }
+.dialog-close:focus-visible { outline: 2px solid var(--cafe-brown); outline-offset: 2px; }
 
 /* ── Café look ─────────────────────────────────────────────────────────── */
 /* Header: an espresso-coloured bar */
@@ -297,10 +298,10 @@ button .lucide, .button .lucide { vertical-align: -0.2em; }
 .topbar .lang { color: var(--cafe-on-espresso); }
 .topbar .nav-toggle { color: var(--cafe-on-espresso); background: transparent; border-color: rgba(246, 235, 221, 0.35); }
 .topbar .env-badge { background: rgba(246, 235, 221, 0.14); color: var(--cafe-on-espresso); }
-.topbar .bb-menubar, .topbar .bb-menubar-username { color: var(--cafe-on-espresso); }
-.topbar .bb-button-primary { background: var(--cafe-caramel); border-color: var(--cafe-caramel); color: #2b1d14; }
-.topbar .bb-button-primary:hover { background: #e2ad78; border-color: #e2ad78; }
-.topbar .bb-button:not(.bb-button-primary) { background: transparent; color: var(--cafe-on-espresso); border-color: rgba(246, 235, 221, 0.4); }
+.topbar .account-user { color: var(--cafe-on-espresso); }
+.topbar .account-signin { background: var(--cafe-caramel); border-color: var(--cafe-caramel); color: #2b1d14; }
+.topbar .account-signin:hover:not(:disabled) { background: #e2ad78; border-color: #e2ad78; }
+.topbar .account-signout { background: transparent; color: var(--cafe-on-espresso); border-color: rgba(246, 235, 221, 0.4); }
 /* Sidebar: latte */
 .sidebar { background: var(--bb-color-surface-alt); }
 .nav-item.active { background: var(--bb-color-surface); }

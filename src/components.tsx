@@ -1,7 +1,7 @@
-import { ArrowLeft, ArrowRight, CircleCheck, FlaskConical, Info, Link2, List, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CircleCheck, CircleUser, FlaskConical, Info, Link2, List, TriangleAlert, X } from 'lucide-react';
 import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { ApiError } from 'aws-cdk-blocks/client';
-import { Authenticator, authOverrides, type AuthUserOf } from 'aws-cdk-blocks/ui';
+import { Authenticator, authOverrides, submitAuthAction, type AuthUserOf } from 'aws-cdk-blocks/ui';
 import { authApi, authDemoApi } from 'cdk-blocks';
 import { LINKS, STORY, blockById, chapterOf, type BlockId } from './catalog';
 import { useI18n, type MessageKey } from './i18n';
@@ -137,8 +137,7 @@ export function Card({ title, children, aside }: { title?: ReactNode; children: 
  * Mounts the framework's sign-in / sign-up component (it returns a DOM node), with its copy in the
  * current language: authOverrides relabels the forms without changing the flow (CUSTOMIZING-AUTH-UI.md,
  * Depth 1). The component shows one heading per state, so a hint under the email field says what
- * each of the signed-out forms is for. The header's AccountMenuBar takes no options, so its
- * "Sign In" / "Sign Out" stay in English.
+ * each of the signed-out forms is for.
  */
 export function SignInBox() {
   const ref = useRef<HTMLDivElement>(null);
@@ -179,6 +178,66 @@ export function SignInBox() {
     return () => node.remove();
   }, [t]);
   return <div ref={ref} />;
+}
+
+/**
+ * The account menu in the header: the user and a sign-out button, or a button that opens the
+ * sign-in form in a dialog. The ready-made AccountMenuBar takes no options (its labels are English
+ * and it puts an emoji before the name), so this is built from the pieces the Auth docs give for a
+ * custom UI: the user from onAuthChange (passed in) and sign-out through submitAuthAction, which
+ * notifies every component and tab. The dialog closes itself once the user is signed in.
+ */
+export function AccountMenu({ user }: { user: User | null }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+  }, [open]);
+  useEffect(() => {
+    if (user) setOpen(false);
+  }, [user]);
+
+  if (user) {
+    const signOut = async () => {
+      setBusy(true);
+      try {
+        await submitAuthAction(authApi, { action: 'signOut' });
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <div className="account" data-testid="account-menu">
+        <span className="account-user" data-testid="account-menu-username">
+          <CircleUser size={16} aria-hidden /> {user.displayName ?? user.username}
+        </span>
+        <button className="account-signout" data-testid="account-menu-signout" disabled={busy} onClick={signOut}>{t('signin.signOut')}</button>
+      </div>
+    );
+  }
+  return (
+    <div className="account" data-testid="account-menu">
+      <button className="account-signin" data-testid="account-menu-signin" onClick={() => setOpen(true)}>{t('signin.open')}</button>
+      {open && (
+        // The form is mounted only while the dialog is open, so a page never has two sign-in forms.
+        <dialog
+          ref={dialog}
+          className="signin-dialog"
+          data-testid="account-menu-modal"
+          aria-label={t('signin.open')}
+          onClose={() => setOpen(false)}
+          onClick={(e) => e.target === e.currentTarget && dialog.current?.close()} // a click on the backdrop
+        >
+          <button className="ghost dialog-close" data-testid="account-menu-modal-close" aria-label={t('signin.close')} onClick={() => dialog.current?.close()}>
+            <X size={18} aria-hidden />
+          </button>
+          <SignInBox />
+        </dialog>
+      )}
+    </div>
+  );
 }
 
 /** Shows children only to signed-in users; otherwise a sign-in form. */

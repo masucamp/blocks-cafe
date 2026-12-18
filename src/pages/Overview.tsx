@@ -40,13 +40,15 @@ export function Overview() {
           <h3>{t('overview.flow')}</h3>
           <p>{t('overview.flowBody')}</p>
           <pre className="diagram">{`// cdk-blocks/index.ts
-export const kvApi = new ApiNamespace(scope, 'kvApi', () => ({
-  async listMenu() { ... },
-}));
+export const kvApi = new ApiNamespace(
+  scope, 'kvApi', () => ({
+    async listMenu() { ... },
+  }));
 
 // src/pages/KVStorePage.tsx
 import { kvApi } from 'cdk-blocks';
-const menu = await kvApi.listMenu();   // typed`}</pre>
+// typed: Promise<MenuItem[]>
+const menu = await kvApi.listMenu();`}</pre>
         </section>
       </div>
 

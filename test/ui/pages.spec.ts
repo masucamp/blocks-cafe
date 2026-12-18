@@ -55,13 +55,41 @@ test('the sign-in dialog: close button does not overlap the form, and it closes 
     }));
   for (const box of boxes) expect(overlaps(box), `close button overlaps ${box.what}`).toBe(false);
   // The button stays inside the dialog.
-  const content = (await dialog.locator('.bb-modal-content').boundingBox())!;
+  const content = (await dialog.boundingBox())!;
   expect(close.x + close.width).toBeLessThanOrEqual(content.x + content.width);
   // No second frame inside the dialog.
   await expect(dialog.locator('.bb-card').first()).toHaveCSS('border-top-width', '0px');
 
   await page.getByTestId('account-menu-modal-close').click();
   await expect(dialog).toHaveCount(0);
+});
+
+test('the header menu is in the current language; signing in closes the dialog, signing out brings back the button', async ({ page }) => {
+  const errors = trackErrors(page);
+  await openIn(page, 'ja', '');
+  const signIn = page.getByTestId('account-menu-signin');
+  await expect(signIn).toHaveText('サインイン');
+  await signIn.click();
+  const dialog = page.getByTestId('account-menu-modal');
+  await expect(dialog.getByTestId('authenticator-heading')).toHaveText('サインインまたはアカウントの作成');
+  // Escape closes the dialog, as for any modal dialog.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // Signing up in the dialog closes it once the user is signed in.
+  await signIn.click();
+  await signUp(page);
+  await expect(dialog).toHaveCount(0);
+  // The name has an icon in front, not an emoji.
+  const name = page.getByTestId('account-menu-username');
+  await expect(name).not.toContainText('👤');
+  await expect(name.locator('svg')).toHaveCount(1);
+  await expect(page.getByTestId('account-menu-signout')).toHaveText('サインアウト');
+
+  await page.getByTestId('account-menu-signout').click();
+  await expect(signIn).toBeVisible();
+  await expect(name).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test('the app opens in the browser language, falls back to English, and remembers a choice', async ({ browser }) => {
@@ -90,7 +118,7 @@ test('the app opens in the browser language, falls back to English, and remember
 
 test('the account area in the header has no box of its own', async ({ page }) => {
   await openIn(page, 'en', '');
-  const bar = page.locator('.account .bb-menubar');
+  const bar = page.getByTestId('account-menu');
   await expect(bar).toBeVisible();
   await expect(bar).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(bar).toHaveCSS('border-bottom-width', '0px');
