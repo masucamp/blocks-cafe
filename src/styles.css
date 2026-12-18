@@ -2,6 +2,9 @@
    The CDK Blocks UI (sign-in form, account menu) reads the --bb-* tokens, so they are
    overridden here too. `html:root` outranks the `:root` rules injectTheme() adds later. */
 html:root {
+  /* One typeface, Noto Sans, in every language and on every OS. Latin text uses Noto Sans;
+     the CJK fallback follows <html lang>, so Chinese and Korean get their own glyph shapes. */
+  --bb-font-family: 'Noto Sans Variable', 'Noto Sans JP Variable', 'Noto Sans SC Variable', 'Noto Sans KR Variable', sans-serif;
   /* Light: foam, latte and roasted beans */
   --bb-color-bg: #faf5ee;
   --bb-color-surface: #fffdf9;
@@ -55,7 +58,7 @@ body {
   margin: 0;
   max-width: none;
   padding: 0;
-  font-family: var(--bb-font-family, system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif);
+  font-family: var(--bb-font-family);
   background: var(--bb-color-bg, #fff);
   color: var(--bb-color-text, #16191f);
   line-height: 1.75;
@@ -420,3 +423,7 @@ html, body { overflow-x: clip; }
 .chapter-intro { margin: 0 0 12px; color: var(--bb-color-text-muted); }
 .block-page > .chapter-intro { margin: -6px 0 16px; }
 @media (max-width: 480px) { .prologue { flex-direction: column; gap: 8px; padding: 18px; } }
+
+/* Chinese and Korean pages put their own Noto Sans first, so shared ideographs take that language's forms. */
+html:root:lang(zh) { --bb-font-family: 'Noto Sans Variable', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans KR Variable', sans-serif; }
+html:root:lang(ko) { --bb-font-family: 'Noto Sans Variable', 'Noto Sans KR Variable', 'Noto Sans JP Variable', 'Noto Sans SC Variable', sans-serif; }

@@ -54,6 +54,10 @@
   "dependencies": {
     "@aws-cdk-blocks/bb-agent": "^1.0.0",
     "@aws-cdk-blocks/hosting": "^1.0.0",
+    "@fontsource-variable/noto-sans": "^5.3.1",
+    "@fontsource-variable/noto-sans-jp": "^5.3.2",
+    "@fontsource-variable/noto-sans-kr": "^5.3.2",
+    "@fontsource-variable/noto-sans-sc": "^5.3.2",
     "aws-cdk-blocks": "^1.0.1",
     "lucide-react": "^1.93.0",
     "react": "^19.3.1",
