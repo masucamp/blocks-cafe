@@ -145,3 +145,30 @@ test.describe('Compute', () => {
     await expect(page.getByTestId('compute-explain')).toContainText('ローカルで実行中です');
   });
 });
+
+test.describe('AppSetting and Secret', () => {
+  test('only staff see the forms; a customer is told why and where to join', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'en', 'auth');
+    await signUp(page);
+
+    // Signed in, but not in "staff": no form, an explanation with a link to the Auth page.
+    for (const route of ['appsetting', 'secret']) {
+      await page.goto(`/#/${route}`);
+      await expect(page.getByTestId('staff-required')).toBeVisible();
+      await expect(page.getByTestId('staff-required').getByRole('link', { name: /Auth/ })).toBeVisible();
+    }
+    await expect(page.getByRole('button', { name: 'Store key' })).toHaveCount(0);
+
+    // Join "staff" on the Auth page, then the forms appear.
+    await page.goto('/#/auth');
+    await page.getByRole('button', { name: 'Join the "staff" group (local demo only)' }).click();
+    await expect(page.getByLabel('OK')).toBeVisible();
+    await page.goto('/#/appsetting');
+    await expect(page.getByRole('button', { name: 'Save' })).toBeVisible();
+    await page.goto('/#/secret');
+    await expect(page.getByRole('button', { name: 'Store key' })).toBeVisible();
+    await expect(page.getByTestId('staff-required')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+});
