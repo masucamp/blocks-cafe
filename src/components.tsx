@@ -107,6 +107,9 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   return { data, error, reload, setData };
 }
 
+/** Order ids are UUIDs; people see the first 8 characters, as on the order board. */
+export const shortId = (id: string) => id.slice(0, 8);
+
 export function ErrorLine({ error }: { error: string | null | undefined }) {
   if (!error) return null;
   return <p className="error" role="alert"><TriangleAlert size={16} aria-hidden /> {error}</p>;
