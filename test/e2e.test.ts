@@ -316,9 +316,32 @@ test('EmailClient: sends a receipt to the signed-in user and rate-limits', async
   const sent = await emailApi.sendReceipt();
   assert.strictEqual(sent.to, username);
   assert.match(sent.body, new RegExp(`#${order.orderId}`), 'the receipt is for my latest order');
-  await assert.rejects(() => emailApi.sendReceipt(), (e: unknown) => isBlocksError(e, 'TooManyEmails'));
+  await assert.rejects(() => emailApi.sendReceipt(), (e: unknown) => isBlocksError(e, 'TooManyRequests'));
   const outbox = await emailApi.myOutbox();
   assert.strictEqual(outbox[0].messageId, sent.messageId);
+});
+
+// ─── Per-user limits ──────────────────────────────────────────────────────────
+
+test('Limits: posting and brewing need a sign-in, and each user gets 10 board posts an hour', async () => {
+  const visitor = createTestClient(app);
+  const notAuthenticated = (e: unknown) => isBlocksError(e, 'NotAuthenticatedException');
+  await assert.rejects(() => visitor.realtimeApi.announce('hello'), notAuthenticated);
+  await assert.rejects(() => visitor.jobApi.brew('Latte', false), notAuthenticated);
+  assert.ok(Array.isArray(await visitor.realtimeApi.recentBoard()), 'reading the board stays public');
+
+  // 12 posts at once from a fresh user: the conditional put lets exactly 10 through.
+  const poster = await signedInCustomer();
+  const results = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => poster.realtimeApi.announce(`limit test ${i}`)));
+  const ok = results.filter((r) => r.status === 'fulfilled');
+  const limited = results.filter((r) => r.status === 'rejected' && isBlocksError(r.reason, 'TooManyRequests'));
+  assert.strictEqual(ok.length, 10);
+  assert.strictEqual(limited.length, 2);
+  await assert.rejects(() => poster.realtimeApi.announce('one more'), (e: unknown) => isBlocksError(e, 'TooManyRequests'));
+
+  // The limit is per user: another user can still post.
+  const other = await signedInCustomer();
+  assert.deepStrictEqual(await other.realtimeApi.announce('still open for me'), { ok: true });
 });
 
 // ─── AppSetting / Secret ──────────────────────────────────────────────────────

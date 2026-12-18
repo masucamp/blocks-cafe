@@ -55,7 +55,7 @@ Open <http://localhost:3000>.
 ### Tests
 
 ```bash
-npm run test:e2e         # API tests: call every block through the typed client (29)
+npm run test:e2e         # API tests: call every block through the typed client (30)
 npm run test:ui:install  # download Chromium for the UI tests (first time only, about 130 MB)
 npm run test:ui          # UI tests: drive the app in a browser with Playwright (26)
 npm test                 # both of the above
@@ -96,6 +96,7 @@ The frontend imports the backend directly (`import { kvApi } from 'cdk-blocks'`)
 2. Set environment variables:
    - `CAFE_FROM_EMAIL`: an SES-verified sender (otherwise `noreply@example.com` is used and sending fails)
    - `CAFE_ALLOWED_ORIGINS`: comma-separated origins allowed by the FileBucket CORS rules. Set it to the site URL printed by the first deploy, then deploy again.
+   - `CAFE_WAF`: set to `true` for a per-IP limit with AWS WAF (us-east-1 only; see "Limits against overuse").
 3. For the Agent, enable access to Anthropic models in Amazon Bedrock.
 4. Deploy:
 
@@ -108,6 +109,19 @@ npm run destroy
 ```
 
 Warnings printed at synth time (the `example.com` sender, an alarm topic with no subscriber, …) are about the demo defaults. Follow them before you use this for anything real.
+
+### Limits against overuse
+
+Anyone can sign up, so each signed-in user has limits. The counts are kept in a KVStore per time window and updated with a conditional write (the "Per-user send limit" pattern from the EmailClient docs). Over the limit, the API returns `429 TooManyRequests`.
+
+| Action | Limit |
+|---|---|
+| Posting to the order board | 10 per hour |
+| Brewing in the background (AsyncJob) | 20 per hour |
+| Messages to the AI barista (a Bedrock call on AWS) | 30 per day |
+| Receipt emails | 1 per 10 seconds |
+
+Ordering needs no sign-in, so it is protected per IP address rather than per user. AWS WAF does that when you deploy with `CAFE_WAF=true` (`CAFE_WAF=true npm run deploy`): at most 1000 requests per IP address per 5 minutes. WAF is off by default, because it costs money every month and the CloudFront web ACL can only be created when you deploy to us-east-1. In any other Region, a deploy with `CAFE_WAF` fails.
 
 ### Pipeline (CI/CD)
 

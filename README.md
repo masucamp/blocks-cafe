@@ -55,7 +55,7 @@ npm run dev
 ### テスト
 
 ```bash
-npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（29 件）
+npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（30 件）
 npm run test:ui:install  # 画面のテストに使う Chromium をダウンロード（初回だけ。約 130 MB）
 npm run test:ui          # 画面のテスト: Playwright でブラウザを操作する（26 件）
 npm test                 # 上の 2 つを続けて実行
@@ -96,6 +96,7 @@ test/ui/                画面のテスト（Playwright）
 2. 環境変数を設定します。
    - `CAFE_FROM_EMAIL`: SES で検証済みの送信元アドレス（未設定だと `noreply@example.com` になり、メール送信は失敗します）
    - `CAFE_ALLOWED_ORIGINS`: FileBucket の CORS で許可するオリジン（カンマ区切り）。初回デプロイで表示されたサイト URL を設定して、もう一度デプロイしてください。
+   - `CAFE_WAF`: `true` にすると AWS WAF で IP アドレスごとの上限を設けます（us-east-1 のみ。「使いすぎを防ぐ制限」を参照）。
 3. Agent を使う場合は、Amazon Bedrock で Anthropic モデルへのアクセスを有効にします。
 4. デプロイします。
 
@@ -108,6 +109,19 @@ npm run destroy          # 本番スタックの削除
 ```
 
 `synth` 時に表示される「EmailClient の example.com」「Hosting の監視アラームに購読者がいない」などの WARNING は、デモ用の既定値に対するものです。本番で使う場合は内容に従って設定してください。
+
+### 使いすぎを防ぐ制限
+
+サインインはだれでもできるので、サインインしたユーザーごとに回数の上限を設けています。回数は KVStore に時間の区切りごとに数え、条件付きの書き込みで更新します（EmailClient のドキュメントの「Per-user send limit」の方法）。上限を超えると `429 TooManyRequests` を返します。
+
+| 操作 | 上限 |
+|---|---|
+| 注文ボードへの投稿 | 1 時間に 10 回 |
+| バックグラウンドの抽出（AsyncJob） | 1 時間に 20 件 |
+| AI バリスタへのメッセージ（AWS では Bedrock を呼び出す） | 1 日 30 回 |
+| レシートのメール | 10 秒に 1 通 |
+
+注文はサインインしなくてもできるので、ユーザーごとの上限ではなく、IP アドレスごとの上限で守ります。これは AWS WAF で行い、`CAFE_WAF=true` を付けてデプロイすると有効になります（`CAFE_WAF=true npm run deploy`）。IP アドレスごとに 5 分あたり 1000 リクエストまでになります。WAF は既定では無効です。月額の料金がかかることと、CloudFront 用の WAF は us-east-1 にデプロイする場合にしか作れないことが理由です。ほかのリージョンでは、`CAFE_WAF` を付けるとデプロイが失敗します。
 
 ### Pipeline（CI/CD）
 
