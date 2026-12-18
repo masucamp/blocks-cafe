@@ -47,7 +47,7 @@ npm run dev
 
 Open <http://localhost:3000>.
 
-- **Signing in**: some demos (FileBucket, Agent, EmailClient, …) need a user. Changing the KVStore menu, AppSetting and Secret is also limited to the `staff` group; locally, join it with the button on the Auth page. Use "Create Account" with any email (e.g. `you@example.com`) and a password. No email is sent locally — **the 6-digit code is printed in the `npm run dev` terminal** (`[auth] signUp code for ...`).
+- **Signing in**: some demos (FileBucket, Agent, EmailClient, …) need a user. Changing the KVStore menu, AppSetting and Secret is also limited to the `staff` group; locally, join it with the button on the Auth page. Use "Create account" with any email (e.g. `you@example.com`) and a password. No email is sent locally — **the 6-digit code is printed in the `npm run dev` terminal** (`[auth] signUp code for ...`).
 - **Agent (AI barista)**: locally a deterministic "canned" model answers (in English) and calls a tool when your message contains `menu`, `faq` or `order`. Use the suggestion buttons.
 - **CronJob**: the first `rate(1 minute)` run happens about 60 s after start. "Run now" works too.
 - **Realtime**: open the order board in two tabs; orders and announcements appear in both.
@@ -63,6 +63,9 @@ npm run typecheck
 ```
 
 The UI tests check that every page opens without errors in Japanese and English, that messages already on screen change when you switch the language, that ordering, sign-in and the other demos behave as expected, and that the pages can be followed in story order. Both suites start the dev server when it is not running and stop it afterwards.
+
+> [!NOTE]
+> The tests write to the same local data as `npm run dev` (`.cdk-blocks/local/data/`). After a run, test users, orders, announcements and photos stay on screen. If you ran the tests before showing the demo to someone, reset the data as described below.
 
 ### Reset local data
 
