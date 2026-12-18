@@ -90,7 +90,20 @@ test/ui/                画面のテスト（Playwright）
 
 ## AWS へのデプロイ（任意）
 
-> 実際の AWS リソースが作成され、料金が発生します（Aurora DSQL、Bedrock、CloudFront、CloudWatch Dashboard など）。試したあとは削除してください。
+> [!WARNING]
+> 実際の AWS リソースが作成され、料金が発生します。`npm run sandbox` の検証環境も同じです。試したあとは必ず削除してください（`npm run destroy`、`npm run sandbox:destroy`）。
+
+料金には、だれもアクセスしなくても削除するまでかかり続けるものと、使った分だけかかるものがあります。金額は CDK Blocks のドキュメントに書かれているものです。最新の料金は AWS の料金ページで確かめてください。
+
+- **アクセスがなくてもかかり続けるもの**
+  - Secrets Manager: シークレット 1 つにつき月 0.40 ドル（無料枠なし）。このアプリは 2 つ使います。
+  - CloudWatch のダッシュボード: 無料枠（3 つまで）を超えると、1 つにつき月 3 ドル。
+  - CronJob の `cleaning`: 1 分ごとに実行されるので、Lambda、KVStore への書き込み、ログが常に発生します。
+- **使った分だけかかるもの**
+  - AI バリスタ: メッセージごとに Bedrock を呼び出し、会話の間は AgentCore Runtime の料金もかかります。
+  - CloudWatch のカスタムメトリクス: 送られたメトリクスの名前とディメンションの組み合わせ 1 つにつき月 0.30 ドルほど。
+  - Aurora DSQL、Lambda、API Gateway、DynamoDB、S3、CloudFront、KnowledgeBase の埋め込みと検索など。
+- **有効にした場合だけかかるもの**: AWS WAF（`CAFE_WAF=true`）は月額の料金がかかります（「使いすぎを防ぐ制限」を参照）。
 
 1. AWS の認証情報を設定し（`aws login` など）、初回だけ CDK のブートストラップを行います（コマンドはデプロイ時に案内されます）。
 2. 環境変数を設定します。
@@ -129,6 +142,8 @@ npm run destroy          # 本番スタックの削除
 
 1. AWS コンソールで AWS CodeConnections の GitHub 接続を作成し、承認します。
 2. `npm run pipeline:deploy -- -c connectionArn=<接続の ARN>` を実行します（フォークした場合は `-c repo=<owner>/<repo>` も指定）。
+
+パイプラインには、アプリとは別に CodePipeline と CodeBuild の料金がかかります。また、パイプラインはアプリを本番環境にデプロイするので、上に書いたアプリの料金もかかります。`npm run destroy` ではパイプラインは削除されません。使わなくなったら、CloudFormation のコンソールで、パイプラインのスタック（`BlocksCafePipeline`）と、パイプラインがデプロイしたスタックを削除してください。
 
 ## 補足
 
