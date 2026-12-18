@@ -188,7 +188,10 @@ const receiptSigningKey = new Secret(scope, 'receipt-signing-key', { generate: t
 
 await paymentKey.get();        // null until a value is stored
 await paymentKey.put(value);
-createHmac('sha256', await receiptSigningKey.get()).update(text).digest('hex');`,
+// sign text the server wrote (a receipt for a saved order), never text from the caller
+const text = await receiptText(orderId);
+createHmac('sha256', await receiptSigningKey.get()).update(text).digest('hex');
+// verify: recompute and compare with timingSafeEqual`,
   },
   {
     id: 'logger', className: 'Logger', icon: ScrollText, aws: 'Amazon CloudWatch Logs', pkg: '@aws-cdk-blocks/bb-logger',

@@ -21,7 +21,7 @@
  * `auth.requireAuth(context)` (or `requireRole`). Look for those calls, and for
  * namespaces made with `auth.protect(...)`, whose `methods` need a session.
  */
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -858,41 +858,66 @@ const paymentKey = new Secret(scope, 'payment-key', { allowRuntimeWrite: true })
 /** Seeded with a random value; used to sign receipts (HMAC). */
 const receiptSigningKey = new Secret(scope, 'receipt-signing-key', { generate: true });
 
-// Storing the payment key is for staff only (see settingApi for how auth.protect works).
-export const secretApi = auth.protect(
-  scope,
-  'secretApi',
-  {
-    public: () => ({
-      /** Never return a secret itself — only whether it is set and a masked preview. */
-      async status() {
-        const value = await paymentKey.get();
-        const versions = await paymentKey.listVersions();
-        return {
-          configured: value !== null,
-          preview: value ? `${value.slice(0, 4)}${'•'.repeat(Math.max(0, Math.min(12, value.length - 4)))}` : null,
-          versions: versions.length,
-        };
-      },
-      /** Uses the secret on the server; only the signature leaves the backend. */
-      async signReceipt(text: string) {
-        [text] = parseArgs(z.tuple([z.string().max(1000)]), [text]);
-        const key = await receiptSigningKey.get();
-        if (key === null) throw new ApiError('Signing key not configured', 500, { name: 'SecretNotConfigured' });
-        return { text, signature: createHmac('sha256', key).update(text).digest('hex') };
-      },
-    }),
-    methods: () => ({
-      async setPaymentKey(value: string) {
-        [value] = parseArgs(z.tuple([z.string().max(500)]), [value]);
-        if (value.trim().length < 8) throw new ApiError('Use at least 8 characters', 400, { name: 'KeyTooShort' });
-        await paymentKey.put(value.trim());
-        return { ok: true };
-      },
-    }),
-  },
-  { role: 'staff' },
-);
+/** The receipt for one saved order, written by the server: only this text is ever signed. */
+async function receiptText(orderId: string): Promise<string | null> {
+  const lines = await ordersDb.query<{ customer: string; createdAt: number; item: string; qty: number; unitPrice: number }>(sql`
+    SELECT o.customer, o.created_at::bigint AS "createdAt", i.item, i.qty, i.unit_price AS "unitPrice"
+      FROM orders o JOIN order_items i ON i.order_id = o.id
+     WHERE o.id = ${orderId}
+     ORDER BY i.item`);
+  if (lines.length === 0) return null;
+  const total = lines.reduce((sum, l) => sum + l.qty * l.unitPrice, 0);
+  return [
+    `Blocks Café receipt #${orderId}`,
+    `${new Date(Number(lines[0].createdAt)).toISOString()} ${lines[0].customer}`,
+    ...lines.map((l) => `${l.item} x${l.qty}  ¥${l.qty * l.unitPrice}`),
+    `Total ¥${total}`,
+  ].join('\n');
+}
+
+const hmac = (key: string, text: string) => createHmac('sha256', key).update(text).digest('hex');
+
+async function signingKey(): Promise<string> {
+  const key = await receiptSigningKey.get();
+  if (key === null) throw new ApiError('Signing key not configured', 500, { name: 'SecretNotConfigured' });
+  return key;
+}
+
+// `public` needs no session; `methods` need a signed-in user, and setPaymentKey also checks
+// the "staff" group with requireRole (the Auth docs' way to make one method stricter).
+export const secretApi = auth.protect(scope, 'secretApi', {
+  public: () => ({
+    /** Never return a secret, or any part of it: only whether it is set and how many versions exist. */
+    async status() {
+      const value = await paymentKey.get();
+      const versions = await paymentKey.listVersions();
+      return { configured: value !== null, versions: versions.length };
+    },
+    /** Anyone can check a receipt: true only if the signature was made with the key in Secret. */
+    async verifyReceipt(text: string, signature: string) {
+      [text, signature] = parseArgs(z.tuple([z.string().max(2000), z.string().max(200)]), [text, signature]);
+      const expected = Buffer.from(hmac(await signingKey(), text));
+      const given = Buffer.from(signature);
+      return { valid: expected.length === given.length && timingSafeEqual(expected, given) };
+    },
+  }),
+  methods: (context) => ({
+    /** Signs the server's own receipt for a saved order — never text sent by the caller. */
+    async signReceipt(orderId: string) {
+      [orderId] = parseArgs(z.tuple([idArg]), [orderId]);
+      const text = await receiptText(orderId);
+      if (text === null) throw new ApiError('Order not found', 404, { name: 'OrderNotFound' });
+      return { text, signature: hmac(await signingKey(), text) };
+    },
+    async setPaymentKey(value: string) {
+      await auth.requireRole(context, 'staff');
+      [value] = parseArgs(z.tuple([z.string().max(500)]), [value]);
+      if (value.trim().length < 8) throw new ApiError('Use at least 8 characters', 400, { name: 'KeyTooShort' });
+      await paymentKey.put(value.trim());
+      return { ok: true };
+    },
+  }),
+});
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Observability APIs — Logger / Metrics / Tracer / Dashboard demos

@@ -21,7 +21,7 @@ It tells the story of a small café, "Blocks Café", from getting ready to open 
 | 1 Getting ready to open | `KVStore` | Menu (query by category, likes with optimistic locking) | DynamoDB |
 | 1 Getting ready to open | `Auth` | Sign-up / sign-in, `requireAuth` (401), `requireRole` (403) | Cognito |
 | 1 Getting ready to open | `AppSetting` | Open/closed sign and banner | SSM Parameter Store |
-| 1 Getting ready to open | `Secret` | Payment key (masked) and receipt-signing key | Secrets Manager |
+| 1 Getting ready to open | `Secret` | Payment key (never returned) and signing / verifying server-written receipts | Secrets Manager |
 | 2 Open for business | `Database` | Orders (transactions, JOIN, GROUP BY, SQL migrations) | Aurora DSQL |
 | 2 Open for business | `Realtime` | Live order board (instant updates in every tab, recent history in a KVStore) | API Gateway WebSocket |
 | 2 Open for business | `AsyncJob` | Brewing drinks in the background (retries, status) | SQS + Lambda |
@@ -55,9 +55,9 @@ Open <http://localhost:3000>.
 ### Tests
 
 ```bash
-npm run test:e2e         # API tests: call every block through the typed client (26)
+npm run test:e2e         # API tests: call every block through the typed client (27)
 npm run test:ui:install  # download Chromium for the UI tests (first time only, about 130 MB)
-npm run test:ui          # UI tests: drive the app in a browser with Playwright (24)
+npm run test:ui          # UI tests: drive the app in a browser with Playwright (25)
 npm test                 # both of the above
 npm run typecheck
 ```
