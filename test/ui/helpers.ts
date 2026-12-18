@@ -38,7 +38,8 @@ export function lastAuthCode(): string {
 export async function signUp(page: Page): Promise<string> {
   const email = `ui-${Date.now().toString(36)}@example.com`;
   const form = page.locator('[data-testid=authenticator-action-signUp]');
-  if (!(await form.isVisible())) await page.getByText(/create account/i).first().click();
+  // The sign-in form shows first; the link below it switches to the create-account form.
+  if (!(await form.isVisible())) await page.getByTestId('signin-to-signUp').first().click();
   await form.locator('input[name=username]').fill(email);
   await form.locator('input[name=password]').fill('TestPass123!');
   await form.locator('button[type=submit]').click();
