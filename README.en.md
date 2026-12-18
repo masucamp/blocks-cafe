@@ -92,6 +92,8 @@ The frontend imports the backend directly (`import { kvApi } from 'cdk-blocks'`)
 
 > [!WARNING]
 > This creates real AWS resources that cost money, and so does the `npm run sandbox` environment. Delete them when you are done (`npm run destroy`, `npm run sandbox:destroy`).
+>
+> A deployed app is still a demo, not hardened as a public service. For example, any signed-in user can delete anyone's photo, and some APIs, such as the FAQ search and running a CronJob by hand, have no call limit. Share the URL only with people you trust.
 
 Some costs keep running until you delete the stack, even with no visitors; others depend on use. The prices below are the ones the CDK Blocks docs give; check the AWS pricing pages for current prices.
 
