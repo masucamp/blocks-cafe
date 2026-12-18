@@ -1,7 +1,7 @@
 import { CircleCheck, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { dbApi, kvApi } from 'cdk-blocks';
-import { BlockLink, BlockPage, Card, ErrorLine, fmtTime, useAction, useLoad, Tip } from '../components';
+import { BlockLink, BlockPage, Card, ErrorLine, fmtTime, shortId, useAction, useLoad, Tip } from '../components';
 import { useI18n } from '../i18n';
 import { MenuIcon } from '../icons';
 
@@ -14,6 +14,8 @@ export function DatabasePage() {
   const [customer, setCustomer] = useState('Alex');
   // Keep the data, not the translated text, so a language switch re-renders it.
   const [placed, setPlaced] = useState<{ id: string; total: number } | null>(null);
+  // One id per order: a retry after an error sends the same id, so the server saves the order once.
+  const [orderId, setOrderId] = useState(() => crypto.randomUUID());
   const { busy, error, run } = useAction();
 
   const lines = Object.entries(qty).filter(([, n]) => n > 0).map(([item, n]) => ({ item, qty: n }));
@@ -22,9 +24,10 @@ export function DatabasePage() {
   const place = async () => {
     if (lines.length === 0) return;
     setPlaced(null);
-    const r = await run(() => dbApi.placeOrder(customer, lines));
+    const r = await run(() => dbApi.placeOrder(orderId, customer, lines));
     if (r) {
-      setPlaced({ id: r.orderId, total: r.total });
+      setPlaced({ id: shortId(r.orderId), total: r.total });
+      setOrderId(crypto.randomUUID()); // the next order is a new one
       setQty({});
       await Promise.all([recent.reload(), sales.reload()]);
     }
@@ -65,7 +68,7 @@ export function DatabasePage() {
               {recent.data?.map((o) => (
                 <tr key={o.id}>
                   <td className="muted small">{fmtTime(Number(o.createdAt), locale)}</td>
-                  <td><strong>#{o.id}</strong> {o.customer}<div className="muted small">{o.items}</div></td>
+                  <td><strong>#{shortId(o.id)}</strong> {o.customer}<div className="muted small">{o.items}</div></td>
                   <td className="num">¥{o.total}</td>
                 </tr>
               ))}

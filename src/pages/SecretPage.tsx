@@ -1,7 +1,7 @@
 import { Circle, CircleCheck, CircleX, Lock } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { dbApi, secretApi } from 'cdk-blocks';
-import { BlockLink, BlockPage, Card, ErrorLine, RequireStaff, RequireUser, useAction, useLoad, useUser, Tip } from '../components';
+import { BlockLink, BlockPage, Card, ErrorLine, RequireStaff, RequireUser, shortId, useAction, useLoad, useUser, Tip } from '../components';
 import { useI18n } from '../i18n';
 
 export function SecretPage() {
@@ -66,7 +66,7 @@ export function SecretPage() {
               <div className="form-row">
                 <label className="grow">{t('sec.order')}
                   <select value={orderId} onChange={(e) => setOrderId(e.target.value)}>
-                    {orders.data?.map((o) => <option key={o.id} value={o.id}>#{o.id} {o.customer} · ¥{o.total}</option>)}
+                    {orders.data?.map((o) => <option key={o.id} value={o.id}>#{shortId(o.id)} {o.customer} · ¥{o.total}</option>)}
                   </select>
                 </label>
                 <Tip text={t('tip.secSign')} align="end"><button disabled={busy || !orderId} onClick={sign}>{t('sec.sign')}</button></Tip>

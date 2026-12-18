@@ -36,6 +36,7 @@ import {
   CronJob,
   Dashboard,
   Database,
+  DatabaseErrors,
   EmailClient,
   FileBucket,
   KnowledgeBase,
@@ -463,8 +464,36 @@ export const realtimeApi = auth.protect(scope, 'realtimeApi', {
 // ═════════════════════════════════════════════════════════════════════════════
 const ordersDb = new Database(scope, 'orders');
 
-/** `userSub` records who placed the order (null for a signed-out guest), so receipts show only their own orders. */
-async function placeOrder(customer: string, lines: { item: string; qty: number }[], userSub: string | null) {
+type PlacedOrder = { orderId: string; total: number; lines: { item: string; qty: number; unitPrice: number }[] };
+
+/**
+ * A saved order as placeOrder returns it, or null if there is none with this id.
+ * An id that belongs to someone else is refused, so a guessed id reveals nothing.
+ */
+async function savedOrder(orderId: string, userSub: string | null): Promise<PlacedOrder | null> {
+  const rows = await ordersDb.query<{ userSub: string | null; item: string; qty: number; unitPrice: number }>(sql`
+    SELECT o.user_sub AS "userSub", i.item, i.qty, i.unit_price AS "unitPrice"
+      FROM orders o JOIN order_items i ON i.order_id = o.id
+     WHERE o.id = ${orderId}
+     ORDER BY i.id`);
+  if (rows.length === 0) return null;
+  if (rows[0].userSub !== userSub) {
+    throw new ApiError('This order id is already used', 409, { name: 'OrderIdTaken' });
+  }
+  const lines = rows.map(({ item, qty, unitPrice }) => ({ item, qty, unitPrice }));
+  return { orderId, total: lines.reduce((sum, l) => sum + l.qty * l.unitPrice, 0), lines };
+}
+
+/**
+ * Idempotent: the caller chooses `orderId` once per order and sends the same id when it retries.
+ * API calls are delivered at least once (core docs, "Closed connections and the single resend"),
+ * so a resent call must not save the order twice. If the id is already saved, the saved order is
+ * returned and nothing is written, announced or counted again.
+ * `userSub` records who placed the order (null for a signed-out guest), so receipts show only their own orders.
+ */
+async function placeOrder(orderId: string, customer: string, lines: { item: string; qty: number }[], userSub: string | null) {
+  const already = await savedOrder(orderId, userSub);
+  if (already) return already;
   if (lines.length === 0) throw new ApiError('Order is empty', 400, { name: 'EmptyOrder' });
   // Prices come from the KVStore menu, never from the client.
   const priced: { item: string; qty: number; unitPrice: number }[] = [];
@@ -473,19 +502,37 @@ async function placeOrder(customer: string, lines: { item: string; qty: number }
     if (!found) throw new ApiError(`Unknown item: ${line.item}`, 400, { name: 'UnknownItem' });
     priced.push({ item: found.name, qty: line.qty, unitPrice: found.price });
   }
-  const orderId = newId();
   // One transaction: the order and all its lines are written together, or not at all.
-  await ordersDb.transaction(
-    async (tx) => {
-      await tx.execute(sql`INSERT INTO orders (id, customer, created_at, user_sub) VALUES (${orderId}, ${customer}, ${Date.now()}, ${userSub})`);
-      for (const p of priced) {
+  // Two calls with the same id at once: on DSQL the later commit fails with SerializationFailure and
+  // retryOnConflict re-runs it, which then finds the order; where the insert itself fails on the
+  // primary key instead, the UniqueConstraintViolation is caught below. Either way one order is saved.
+  let created: boolean;
+  try {
+    created = await ordersDb.transaction(
+      async (tx) => {
+        const exists = await tx.queryOne<{ id: string }>(sql`SELECT id FROM orders WHERE id = ${orderId}`);
+        if (exists) return false;
         await tx.execute(
-          sql`INSERT INTO order_items (id, order_id, item, qty, unit_price) VALUES (${newId()}, ${orderId}, ${p.item}, ${p.qty}, ${p.unitPrice})`,
+          sql`INSERT INTO orders (id, customer, created_at, user_sub) VALUES (${orderId}, ${customer}, ${Date.now()}, ${userSub})`,
         );
-      }
-    },
-    { retryOnConflict: true },
-  );
+        for (const p of priced) {
+          await tx.execute(
+            sql`INSERT INTO order_items (id, order_id, item, qty, unit_price) VALUES (${newId()}, ${orderId}, ${p.item}, ${p.qty}, ${p.unitPrice})`,
+          );
+        }
+        return true;
+      },
+      { retryOnConflict: true },
+    );
+  } catch (e: unknown) {
+    if (!isBlocksError(e, DatabaseErrors.UniqueConstraintViolation)) throw e;
+    created = false;
+  }
+  if (!created) {
+    const saved = await savedOrder(orderId, userSub);
+    if (!saved) throw new ApiError('Order could not be saved. Try again.', 409, { name: 'OrderConflict', retriable: true });
+    return saved;
+  }
   const total = priced.reduce((sum, p) => sum + p.qty * p.unitPrice, 0);
   log.info('Order placed', { orderId, total });
   // The order is committed. The steps below are best-effort, like Realtime delivery itself:
@@ -493,27 +540,31 @@ async function placeOrder(customer: string, lines: { item: string; qty: number }
   metrics.emit('OrdersPlaced', 1, { unit: 'Count' });
   await bestEffort('count the order', { orderId }, () => bump('OrdersPlaced'));
   await bestEffort('announce the order', { orderId }, () =>
-    announce('order', `#${orderId} ${customer}: ${priced.map((p) => `${p.item}×${p.qty}`).join(', ')}`),
+    announce('order', `#${orderId.slice(0, 8)} ${customer}: ${priced.map((p) => `${p.item}×${p.qty}`).join(', ')}`),
   );
-  return { orderId, total, lines: priced };
+  return { orderId, total, lines: priced } satisfies PlacedOrder;
 }
 
 type OrderSummary = { id: string; customer: string; createdAt: number; items: string; total: number };
 
 export const dbApi = new ApiNamespace(scope, 'dbApi', (context) => ({
-  /** Anyone can order; a signed-in customer's order is recorded as theirs. */
-  async placeOrder(customer: string, lines: { item: string; qty: number }[]) {
-    [customer, lines] = parseArgs(
+  /**
+   * Anyone can order; a signed-in customer's order is recorded as theirs.
+   * `orderId` is a UUID the client makes once per order and reuses when it retries (idempotent).
+   */
+  async placeOrder(orderId: string, customer: string, lines: { item: string; qty: number }[]) {
+    [orderId, customer, lines] = parseArgs(
       z.tuple([
+        z.uuid(),
         z.string().max(100),
         // An empty list passes here and is refused by placeOrder() as EmptyOrder.
         z.array(z.object({ item: z.string().min(1).max(100), qty: z.number().int().min(1).max(10) })).max(20),
       ]),
-      [customer, lines],
+      [orderId, customer, lines],
     );
     const name = customer.trim().slice(0, 30) || 'Guest';
     const user = await auth.getCurrentUser(context);
-    return placeOrder(name, lines, user?.userSub ?? null);
+    return placeOrder(orderId, name, lines, user?.userSub ?? null);
   },
   /** JOIN + GROUP BY: each order with its total (everyone's: the café's order list). */
   async recentOrders() {
@@ -794,7 +845,10 @@ const barista = new Agent(scope, 'barista', {
       parameters: z.object({ item: z.string(), qty: z.number().int().min(1).max(10).default(1) }),
       needsApproval: true, // the user must approve in the UI before the tool runs
       cannedExamples: { item: 'Latte', qty: 1 },
-      handler: async ({ input, context }) => placeOrder(context.customer, [{ item: input.item, qty: input.qty }], context.userSub),
+      // A tool handler gets no tool-call id to derive a stable order id from, so this path makes a
+      // new id per call and is not idempotent (issue #27). It runs only after the user approves it.
+      handler: async ({ input, context }) =>
+        placeOrder(randomUUID(), context.customer, [{ item: input.item, qty: input.qty }], context.userSub),
     }),
   }),
 });

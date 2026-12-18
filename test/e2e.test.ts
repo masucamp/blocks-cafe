@@ -234,7 +234,7 @@ test('Database: an order is written in a transaction and broadcast on Realtime',
   let received: { kind: string; text: string } | null = null;
   const sub = channel.subscribe((m) => { if (m.kind === 'order') received = m; });
   await sub.established;
-  const order = await dbApi.placeOrder('Tester', [{ item: 'Latte', qty: 2 }, { item: 'Croissant', qty: 1 }]);
+  const order = await dbApi.placeOrder(crypto.randomUUID(), 'Tester', [{ item: 'Latte', qty: 2 }, { item: 'Croissant', qty: 1 }]);
   assert.strictEqual(order.total, 480 * 2 + 320);
   const recent = await dbApi.recentOrders();
   assert.ok(recent.some((o) => o.id === order.orderId && o.total === order.total));
@@ -246,24 +246,24 @@ test('Database: an order is written in a transaction and broadcast on Realtime',
 });
 
 test('Realtime: a page opened after an order still sees it in the board history', async () => {
-  const order = await dbApi.placeOrder('Latecomer', [{ item: 'Latte', qty: 1 }]);
+  const order = await dbApi.placeOrder(crypto.randomUUID(), 'Latecomer', [{ item: 'Latte', qty: 1 }]);
   const history = await realtimeApi.recentBoard();
   assert.ok(history.length <= 20);
-  assert.ok(history.some((m) => m.kind === 'order' && m.text.includes(order.orderId)), 'expected the order in the history');
+  assert.ok(history.some((m) => m.kind === 'order' && m.text.includes(`#${order.orderId.slice(0, 8)} `)), 'expected the order in the history');
   assert.ok(history.every((m, i) => i === 0 || history[i - 1].at >= m.at), 'expected newest first');
 });
 
 test('Database: a 20-line order is placed and its board message fits the 200-character schema', async () => {
   const lines = Array.from({ length: 20 }, () => ({ item: 'Matcha Latte', qty: 1 }));
-  const order = await dbApi.placeOrder('Big table', lines);
+  const order = await dbApi.placeOrder(crypto.randomUUID(), 'Big table', lines);
   assert.strictEqual(order.lines.length, 20);
-  const message = (await realtimeApi.recentBoard()).find((m) => m.text.includes(order.orderId));
+  const message = (await realtimeApi.recentBoard()).find((m) => m.text.includes(`#${order.orderId.slice(0, 8)} `));
   assert.ok(message, 'expected the order in the board history');
   assert.ok(message.text.length <= 200, `board message is ${message.text.length} characters`);
 });
 
 test('Database: unknown items are rejected (whole order rolls back)', async () => {
-  await assert.rejects(() => dbApi.placeOrder('Tester', [{ item: 'Pizza', qty: 1 }]), (e: unknown) => isBlocksError(e, 'UnknownItem'));
+  await assert.rejects(() => dbApi.placeOrder(crypto.randomUUID(), 'Tester', [{ item: 'Pizza', qty: 1 }]), (e: unknown) => isBlocksError(e, 'UnknownItem'));
 });
 
 // ─── AsyncJob ─────────────────────────────────────────────────────────────────
@@ -312,7 +312,7 @@ test('KnowledgeBase: retrieves FAQ chunks in English and Japanese', async () => 
 // ─── EmailClient ──────────────────────────────────────────────────────────────
 
 test('EmailClient: sends a receipt to the signed-in user and rate-limits', async () => {
-  const order = await dbApi.placeOrder('Mail test', [{ item: 'Croissant', qty: 2 }]);
+  const order = await dbApi.placeOrder(crypto.randomUUID(), 'Mail test', [{ item: 'Croissant', qty: 2 }]);
   const sent = await emailApi.sendReceipt();
   assert.strictEqual(sent.to, username);
   assert.match(sent.body, new RegExp(`#${order.orderId}`), 'the receipt is for my latest order');
@@ -361,7 +361,7 @@ test('Secret: staff store a key; status never shows any part of it', needsStaff,
 });
 
 test('Secret: the server signs its own receipt for an order, and anyone can verify it', async () => {
-  const order = await dbApi.placeOrder('Receipt test', [{ item: 'Latte', qty: 2 }]);
+  const order = await dbApi.placeOrder(crypto.randomUUID(), 'Receipt test', [{ item: 'Latte', qty: 2 }]);
   const signed = await secretApi.signReceipt(order.orderId);
   assert.match(signed.text, new RegExp(`#${order.orderId}`));
   assert.match(signed.text, /Latte x2/);
@@ -378,9 +378,32 @@ test('Secret: the server signs its own receipt for an order, and anyone can veri
   await assert.rejects(() => secretApi.signReceipt('no-such-order'), (e: unknown) => isBlocksError(e, 'OrderNotFound'));
 });
 
+test('Database: placeOrder is idempotent: the same order id saves one order', async () => {
+  const orderId = crypto.randomUUID();
+  const lines = [{ item: 'Latte', qty: 2 }];
+  const first = await dbApi.placeOrder(orderId, 'Twice', lines);
+  // A resend (the same id), even with different lines, returns the saved order and writes nothing.
+  const again = await dbApi.placeOrder(orderId, 'Twice', [{ item: 'Espresso', qty: 5 }]);
+  assert.deepStrictEqual(again, first);
+  const mine = (await dbApi.myOrders()).filter((o) => o.id === orderId);
+  assert.strictEqual(mine.length, 1);
+  assert.strictEqual(mine[0].total, first.total);
+
+  // The same id sent several times at once: still one order, and every call gets it back.
+  const racedId = crypto.randomUUID();
+  const raced = await Promise.all(Array.from({ length: 4 }, () => dbApi.placeOrder(racedId, 'Race', lines)));
+  assert.ok(raced.every((r) => r.orderId === racedId && r.total === raced[0].total));
+  assert.strictEqual((await dbApi.myOrders()).filter((o) => o.id === racedId).length, 1);
+
+  // Someone else's id is refused without showing their order; an id must be a UUID.
+  const other = await signedInCustomer();
+  await assert.rejects(() => other.dbApi.placeOrder(orderId, 'Thief', lines), (e: unknown) => isBlocksError(e, 'OrderIdTaken'));
+  await assert.rejects(() => dbApi.placeOrder('not-a-uuid', 'Bad', lines), (e: unknown) => isBlocksError(e, 'InvalidInput'));
+});
+
 test('Orders belong to the customer who placed them: receipts and signing see only their own', async () => {
   const notFound = (e: unknown) => isBlocksError(e, 'OrderNotFound');
-  const mine = await dbApi.placeOrder('Mine', [{ item: 'Latte', qty: 3 }]);
+  const mine = await dbApi.placeOrder(crypto.randomUUID(), 'Mine', [{ item: 'Latte', qty: 3 }]);
   const other = await signedInCustomer();
 
   // A new customer has no orders: no receipt to email, nothing to sign.
@@ -389,7 +412,7 @@ test('Orders belong to the customer who placed them: receipts and signing see on
   // Someone else's order looks exactly like one that does not exist.
   await assert.rejects(() => other.secretApi.signReceipt(mine.orderId), notFound);
 
-  const theirs = await other.dbApi.placeOrder('Theirs', [{ item: 'Espresso', qty: 1 }]);
+  const theirs = await other.dbApi.placeOrder(crypto.randomUUID(), 'Theirs', [{ item: 'Espresso', qty: 1 }]);
   assert.deepStrictEqual((await other.dbApi.myOrders()).map((o) => o.id), [theirs.orderId]);
   assert.ok(!(await dbApi.myOrders()).some((o) => o.id === theirs.orderId));
   await assert.rejects(() => secretApi.signReceipt(theirs.orderId), notFound);
@@ -401,7 +424,7 @@ test('Orders belong to the customer who placed them: receipts and signing see on
 
   // A signed-out guest can still order; the order belongs to no one.
   const guest = createTestClient(app);
-  const guestOrder = await guest.dbApi.placeOrder('Guest', [{ item: 'Latte', qty: 1 }]);
+  const guestOrder = await guest.dbApi.placeOrder(crypto.randomUUID(), 'Guest', [{ item: 'Latte', qty: 1 }]);
   await assert.rejects(() => secretApi.signReceipt(guestOrder.orderId), notFound);
   await assert.rejects(() => guest.dbApi.myOrders(), (e: unknown) => isBlocksError(e, 'NotAuthenticatedException'));
 });
@@ -462,15 +485,15 @@ test('API: arguments of the wrong type or size are a 400 InvalidInput', async ()
   const anyArg = <T>(value: unknown) => value as T;
   // `level` picks a Logger method, so only the four level names may pass.
   await assert.rejects(() => observeApi.writeLog(anyArg('bogus'), 'x'), invalid);
-  await assert.rejects(() => dbApi.placeOrder('Tester', [{ item: 'Latte', qty: anyArg('abc') }]), invalid);
-  await assert.rejects(() => dbApi.placeOrder('Tester', [{ item: 'Latte', qty: 11 }]), invalid);
-  await assert.rejects(() => dbApi.placeOrder(anyArg(42), [{ item: 'Latte', qty: 1 }]), invalid);
+  await assert.rejects(() => dbApi.placeOrder(crypto.randomUUID(), 'Tester', [{ item: 'Latte', qty: anyArg('abc') }]), invalid);
+  await assert.rejects(() => dbApi.placeOrder(crypto.randomUUID(), 'Tester', [{ item: 'Latte', qty: 11 }]), invalid);
+  await assert.rejects(() => dbApi.placeOrder(crypto.randomUUID(), anyArg(42), [{ item: 'Latte', qty: 1 }]), invalid);
   const tooMany = Array.from({ length: 21 }, () => ({ item: 'Latte', qty: 1 }));
-  await assert.rejects(() => dbApi.placeOrder('Tester', tooMany), invalid);
+  await assert.rejects(() => dbApi.placeOrder(crypto.randomUUID(), 'Tester', tooMany), invalid);
   await assert.rejects(() => realtimeApi.announce(anyArg({ text: 'hi' })), invalid);
   await assert.rejects(() => cronApi.runNow(anyArg('everything')), invalid);
   await assert.rejects(() => jobApi.brew('Latte', anyArg('yes')), invalid);
   await assert.rejects(() => kvApi.listMenu(anyArg('pizza')), invalid);
   // An empty order is still refused with its own error.
-  await assert.rejects(() => dbApi.placeOrder('Tester', []), (e: unknown) => isBlocksError(e, 'EmptyOrder'));
+  await assert.rejects(() => dbApi.placeOrder(crypto.randomUUID(), 'Tester', []), (e: unknown) => isBlocksError(e, 'EmptyOrder'));
 });
