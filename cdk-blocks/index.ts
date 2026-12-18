@@ -908,13 +908,40 @@ const barista = new Agent(scope, 'barista', {
       parameters: z.object({ item: z.string(), qty: z.number().int().min(1).max(10).default(1) }),
       needsApproval: true, // the user must approve in the UI before the tool runs
       cannedExamples: { item: 'Latte', qty: 1 },
-      // A tool handler gets no tool-call id to derive a stable order id from, so this path makes a
-      // new id per call and is not idempotent (issue #27). It runs only after the user approves it.
+      // A tool handler gets no tool-call id to derive a stable order id from, so each run makes a new
+      // order id. It runs only after the user approves it, and agentApi.resume passes each approval
+      // on once (claimApprovals), so a resent approval does not order again (issue #27).
       handler: async ({ input, context }) =>
         placeOrder(randomUUID(), context.customer, [{ item: input.item, qty: input.qty }], context.userSub),
     }),
   }),
 });
+
+/**
+ * Approvals already passed on to the Agent block. API calls can arrive more than once (a client
+ * retry), and two resume() calls with the same approval at the same moment can both run the
+ * approved tool: the block's docs don't promise otherwise, and a slow tool showed it locally.
+ * So each approval is claimed with a conditional write first, and only the call that claims it
+ * passes it on. Keys expire after a day, long after any retry.
+ */
+const approvalClaims = new KVStore<number>(scope, 'agent-approval-claims');
+const CLAIM_SECONDS = 24 * 60 * 60;
+
+/** The responses this call claimed; the others were already passed on by an earlier call. */
+async function claimApprovals(userSub: string, conversationId: string, responses: InterruptResponse[]) {
+  const expiresAt = Math.floor(Date.now() / 1000) + CLAIM_SECONDS;
+  const claimed: { response: InterruptResponse; key: string }[] = [];
+  for (const response of responses) {
+    const key = JSON.stringify([userSub, conversationId, response.interruptId]);
+    try {
+      await approvalClaims.put(key, Date.now(), { ifNotExists: true, expiresAt });
+      claimed.push({ response, key });
+    } catch (e: unknown) {
+      if (!lostWriteRace(e)) throw e; // already claimed: a resent approval
+    }
+  }
+  return claimed;
+}
 
 export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
   const userId = async () => (await auth.requireAuth(context)).userSub;
@@ -946,6 +973,7 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
         context: { lang, customer: user.attributes.email ?? 'Guest', userSub: user.userSub },
       });
     },
+    /** Idempotent: an approval that an earlier call already passed on is dropped (issue #27). */
     async resume(channelId: string, responses: InterruptResponse[], lang: string, conversationId?: string) {
       // Only the shape is checked here; the Agent block matches each interruptId itself.
       [channelId, , lang, conversationId] = parseArgs(
@@ -953,11 +981,21 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
         [channelId, responses, lang, conversationId],
       );
       const user = await auth.requireAuth(context);
-      await barista.resume(channelId, responses, {
-        conversationId,
-        userId: user.userSub,
-        context: { lang, customer: user.attributes.email ?? 'Guest', userSub: user.userSub },
-      });
+      // Without a conversationId the block refuses the call (InterruptRequired): nothing to claim.
+      const claimed = conversationId ? await claimApprovals(user.userSub, conversationId, responses) : [];
+      if (conversationId && claimed.length === 0) return; // every approval was passed on already
+      try {
+        await barista.resume(channelId, conversationId ? claimed.map((c) => c.response) : responses, {
+          conversationId,
+          userId: user.userSub,
+          context: { lang, customer: user.attributes.email ?? 'Guest', userSub: user.userSub },
+        });
+      } catch (e: unknown) {
+        // The block refused the call (for example, not this user's conversation): release the
+        // claims so a corrected call can still pass the approvals on.
+        for (const c of claimed) await bestEffort('release an approval claim', { key: c.key }, () => approvalClaims.delete(c.key));
+        throw e;
+      }
     },
     async getConversation(conversationId: string) {
       [conversationId] = parseArgs(z.tuple([idArg]), [conversationId]);
