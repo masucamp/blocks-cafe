@@ -198,7 +198,6 @@ const auth = new Auth(scope, 'auth', {
   },
 });
 
-/** Sign-up / sign-in state machine used by the UI components. */
 // ─── Per-user limits ─────────────────────────────────────────────────────────
 // Signing up is free, so a sign-in alone does not stop one user from posting to the board,
 // queueing jobs, sending mail or calling Bedrock in a loop. This is the per-user counter the
@@ -245,6 +244,7 @@ async function takeSlot(action: LimitedAction, userSub: string): Promise<void> {
   throw new ApiError('Too many requests at once. Try again.', 429, { name: 'TooManyRequests', retriable: true });
 }
 
+/** Sign-up / sign-in state machine used by the UI components. */
 export const authApi = auth.createApi();
 
 export const authDemoApi = new ApiNamespace(scope, 'authDemoApi', (context) => ({
@@ -331,24 +331,47 @@ const categoryArg = z.enum(CATEGORIES);
 const idArg = z.string().min(1).max(100);
 const langArg = z.string().max(20);
 
+// The default menu is written once, on the first run. A flag records that, so a menu that staff
+// emptied stays empty instead of coming back on the next read. Only the server writes it.
+const menuMeta = new KVStore<number>(scope, 'menu-meta');
+let menuSeeded = false; // per process: skip the flag check once it is known to be set
+
+/** Sets the "seeded" flag; true if this call set it, false if it was already set. */
+async function markMenuSeeded(): Promise<boolean> {
+  try {
+    await menuMeta.put('seeded', Date.now(), { ifNotExists: true });
+    return true;
+  } catch (e: unknown) {
+    if (!lostWriteRace(e)) throw e;
+    return false;
+  } finally {
+    menuSeeded = true;
+  }
+}
+
+async function seedMenu() {
+  for (const item of SEED_MENU) {
+    // Overwrites an item with the same key, so a seeded item comes back as it was (likes 0).
+    await menu.put({ category: item.category, itemId: item.itemId }, item);
+  }
+}
+
 async function listMenu(category?: Category): Promise<MenuItem[]> {
   const cats = category ? [category] : CATEGORIES;
   const items: MenuItem[] = [];
   for (const c of cats) {
     for await (const entry of menu.query({ where: { category: { equals: c } } })) items.push(entry.value);
   }
-  if (items.length === 0 && !category) {
-    // First run: seed the menu (ifNotExists makes concurrent seeding safe).
-    for (const item of SEED_MENU) {
-      try {
-        await menu.put({ category: item.category, itemId: item.itemId }, item, { ifNotExists: true });
-      } catch (e: unknown) {
-        if (!lostWriteRace(e)) throw e; // another request seeded this item first
-      }
-    }
-    return [...SEED_MENU];
+  if (category || menuSeeded) return items;
+  // A menu saved before the flag existed is not empty: record that it was seeded.
+  if (items.length > 0) {
+    await markMenuSeeded();
+    return items;
   }
-  return items;
+  // First run: only the call that sets the flag seeds, so concurrent first reads seed once.
+  if (!(await markMenuSeeded())) return items;
+  await seedMenu();
+  return [...SEED_MENU];
 }
 
 async function findMenuItem(name: string): Promise<MenuItem | null> {
@@ -403,6 +426,14 @@ export const kvApi = auth.protect(
         [category, itemId] = parseArgs(z.tuple([categoryArg, idArg]), [category, itemId]);
         await menu.delete({ category, itemId });
         return { ok: true };
+      },
+      /** Back to the six default items: every other item is deleted, and likes start at 0. */
+      async resetMenu() {
+        for (const item of await listMenu()) await menu.delete({ category: item.category, itemId: item.itemId });
+        await seedMenu();
+        await markMenuSeeded();
+        log.info('Menu reset to the defaults');
+        return listMenu();
       },
     }),
   },

@@ -1,4 +1,4 @@
-import { Heart, Trash2 } from 'lucide-react';
+import { Heart, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { kvApi } from 'cdk-blocks';
 import { BlockPage, Card, ErrorLine, RequireStaff, useAction, useIsStaff, useLoad, Tip } from '../components';
@@ -27,6 +27,12 @@ export function KVStorePage() {
       setName('');
       await menu.reload();
     }
+  };
+
+  const reset = async () => {
+    if (!window.confirm(t('kv.resetConfirm'))) return;
+    const ok = await run(() => kvApi.resetMenu());
+    if (ok) await menu.reload();
   };
 
   return (
@@ -89,6 +95,9 @@ export function KVStorePage() {
             <label className="grow">{t('kv.name')}<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Chai Latte" /></label>
             <label>{t('kv.price')}<input type="number" value={price} onChange={(e) => setPrice(Number(e.target.value))} style={{ width: 90 }} /></label>
             <Tip text={t('tip.kvAdd')} align="end"><button className="primary" disabled={busy} onClick={add}>{t('kv.add')}</button></Tip>
+          </div>
+          <div className="form-row">
+            <Tip text={t('tip.kvReset')}><button className="ghost" disabled={busy} onClick={reset}><RotateCcw size={16} aria-hidden /> {t('kv.reset')}</button></Tip>
           </div>
         </RequireStaff>
         <ErrorLine error={error} />
