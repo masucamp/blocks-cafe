@@ -439,6 +439,15 @@ test('Metrics: serving a cup increments the counter', async () => {
   assert.ok(after.total > before);
 });
 
+test('Metrics: only drinks on the menu become a dimension (a caller cannot create new metrics)', async () => {
+  const visitor = createTestClient(app);
+  const before = (await visitor.observeApi.counters()).CupsServed;
+  const after = await visitor.observeApi.serveCup('latte'); // matched to the menu's "Latte"
+  assert.ok(after.total > before);
+  await assert.rejects(() => visitor.observeApi.serveCup('Pizza'), (e: unknown) => isBlocksError(e, 'UnknownItem'));
+  await assert.rejects(() => visitor.observeApi.serveCup(''), (e: unknown) => isBlocksError(e, 'InvalidInput'));
+});
+
 test('Tracer: a traced latte has nested segments locally', async () => {
   const trace = await observeApi.makeLatteTraced();
   assert.ok(trace.traceId);
