@@ -149,7 +149,8 @@ td.num, th.num { text-align: right; white-space: nowrap; }
 .block-icon { display: inline-flex; color: var(--cafe-brown); line-height: 1; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 0 0 28px; }
 .facts > div { padding: 14px 16px; border-radius: var(--radius); background: var(--bb-color-surface-alt, #f4f6f9); }
-.facts dt { font-size: 0.8em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--bb-color-text-muted, #5f6b7a); }
+/* Not upper-cased: the headings name commands such as npm run dev, which must read as typed. */
+.facts dt { font-size: 0.8em; font-weight: 700; color: var(--bb-color-text-muted, #5f6b7a); }
 .facts dd { margin: 6px 0 0; font-size: 1em; line-height: 1.75; overflow-wrap: anywhere; }
 .section-title { margin: 24px 0 8px; }
 .card { padding: 18px 20px; margin-bottom: 16px; border: 1px solid var(--bb-color-border, #d5dbdb); border-radius: var(--radius); background: var(--bb-color-surface, #fff); }
