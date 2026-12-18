@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, CircleCheck, FlaskConical, Info, Link2, List, TriangleAlert } from 'lucide-react';
 import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { ApiError } from 'aws-cdk-blocks/client';
-import { Authenticator, type AuthUserOf } from 'aws-cdk-blocks/ui';
+import { Authenticator, authOverrides, type AuthUserOf } from 'aws-cdk-blocks/ui';
 import { authApi, authDemoApi } from 'cdk-blocks';
 import { LINKS, STORY, blockById, chapterOf, type BlockId } from './catalog';
 import { useI18n, type MessageKey } from './i18n';
@@ -133,16 +133,51 @@ export function Card({ title, children, aside }: { title?: ReactNode; children: 
   );
 }
 
-/** Mounts the framework's sign-in / sign-up component (it returns a DOM node). */
+/**
+ * Mounts the framework's sign-in / sign-up component (it returns a DOM node), with its copy in the
+ * current language: authOverrides relabels the forms without changing the flow (CUSTOMIZING-AUTH-UI.md,
+ * Depth 1). The component shows one heading per state, so a hint under the email field says what
+ * each of the signed-out forms is for. The header's AccountMenuBar takes no options, so its
+ * "Sign In" / "Sign Out" stay in English.
+ */
 export function SignInBox() {
   const ref = useRef<HTMLDivElement>(null);
+  const { t } = useI18n(); // t changes with the language, so the form is rebuilt in the new one
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const node = Authenticator(authApi);
+    const email = { label: t('signin.email'), placeholder: t('signin.email') };
+    const emailWithHint = (hint: string) => ({ ...email, hint });
+    const password = { label: t('signin.password'), placeholder: t('signin.password') };
+    const code = { label: t('signin.code'), placeholder: t('signin.code') };
+    const node = Authenticator(
+      authApi,
+      authOverrides({
+        headings: {
+          signedOut: t('signin.signedOut'),
+          confirmingSignUp: t('signin.confirmingSignUp'),
+          confirmingPasswordReset: t('signin.confirmingPasswordReset'),
+        },
+        actions: {
+          signIn: { submitLabel: t('signin.signInSubmit'), fields: { username: email, password } },
+          signUp: { submitLabel: t('signin.signUpSubmit'), fields: { username: emailWithHint(t('signin.signUpHint')), password } },
+          resetPassword: { submitLabel: t('signin.resetPasswordSubmit'), fields: { username: emailWithHint(t('signin.resetPasswordHint')) } },
+          confirmSignUp: { submitLabel: t('signin.confirmSignUpSubmit'), fields: { username: email, code } },
+          resendSignUpCode: { submitLabel: t('signin.resendSignUpCodeSubmit') }, // its email field is hidden (already known)
+          confirmResetPassword: {
+            submitLabel: t('signin.confirmResetPasswordSubmit'),
+            fields: {
+              username: email,
+              code,
+              newPassword: { label: t('signin.newPassword'), placeholder: t('signin.newPassword') },
+            },
+          },
+        },
+      }),
+    );
     el.appendChild(node);
     return () => node.remove();
-  }, []);
+  }, [t]);
   return <div ref={ref} />;
 }
 

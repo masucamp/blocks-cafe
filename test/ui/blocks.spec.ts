@@ -84,6 +84,26 @@ test.describe('KVStore', () => {
   });
 });
 
+test.describe('Sign-in form', () => {
+  test('is labelled in the current language and follows a language switch', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'ja', 'realtime');
+    const signUp = page.locator('[data-testid=authenticator-action-signUp]');
+    await expect(page.locator('[data-testid=authenticator-heading]')).toHaveText('サインインまたはアカウントの作成');
+    await expect(signUp).toContainText('はじめての方は、このメールアドレスでアカウントを作成します。');
+    await expect(signUp.locator('[data-testid=authenticator-submit]')).toHaveText('アカウントを作成');
+    await expect(page.locator('[data-testid=authenticator-action-signIn]').getByPlaceholder('メールアドレス')).toBeVisible();
+    await expect(page.locator('[data-testid=authenticator-action-resetPassword]')).toContainText('パスワードを忘れた場合は');
+
+    await switchLanguage(page, 'en');
+    await expect(signUp).toContainText('New here? Create an account with this address.');
+    await expect(signUp.locator('[data-testid=authenticator-submit]')).toHaveText('Create account');
+    // Only one form is mounted after the switch.
+    await expect(page.locator('[data-testid=authenticator-action-signIn]')).toHaveCount(1);
+    expect(errors).toEqual([]);
+  });
+});
+
 test.describe('KVStore reset', () => {
   test('staff reset the menu to the six defaults after a confirmation', async ({ page }) => {
     const errors = trackErrors(page);
