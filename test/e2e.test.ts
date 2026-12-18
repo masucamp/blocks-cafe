@@ -172,9 +172,10 @@ test('KVStore: add, like (conditional write) and delete', async () => {
 });
 
 test('KVStore: the schema rejects invalid input', async () => {
-  await assert.rejects(() => kvApi.addItem('tea', '', 'tea', -1));
+  const invalid = (e: unknown) => isBlocksError(e, 'InvalidInput');
+  await assert.rejects(() => kvApi.addItem('tea', '', 'tea', -1), invalid);
   // icon must be one of the names the schema allows
-  await assert.rejects(() => kvApi.addItem('tea', 'Chai', 'teapot' as never, 400));
+  await assert.rejects(() => kvApi.addItem('tea', 'Chai', 'teapot' as never, 400), invalid);
 });
 
 // ─── Database + Realtime ──────────────────────────────────────────────────────
@@ -296,4 +297,25 @@ test('Tracer: a traced latte has nested segments locally', async () => {
   const trace = await observeApi.makeLatteTraced();
   assert.ok(trace.traceId);
   if (!testUrl) assert.ok(trace.segments);
+});
+
+// ─── Argument validation ──────────────────────────────────────────────────────
+
+test('API: arguments of the wrong type or size are a 400 InvalidInput', async () => {
+  const invalid = (e: unknown) => isBlocksError(e, 'InvalidInput');
+  // The types say these calls are impossible, but any client can send them over JSON.
+  const anyArg = <T>(value: unknown) => value as T;
+  // `level` picks a Logger method, so only the four level names may pass.
+  await assert.rejects(() => observeApi.writeLog(anyArg('bogus'), 'x'), invalid);
+  await assert.rejects(() => dbApi.placeOrder('Tester', [{ item: 'Latte', qty: anyArg('abc') }]), invalid);
+  await assert.rejects(() => dbApi.placeOrder('Tester', [{ item: 'Latte', qty: 11 }]), invalid);
+  await assert.rejects(() => dbApi.placeOrder(anyArg(42), [{ item: 'Latte', qty: 1 }]), invalid);
+  const tooMany = Array.from({ length: 21 }, () => ({ item: 'Latte', qty: 1 }));
+  await assert.rejects(() => dbApi.placeOrder('Tester', tooMany), invalid);
+  await assert.rejects(() => realtimeApi.announce(anyArg({ text: 'hi' })), invalid);
+  await assert.rejects(() => cronApi.runNow(anyArg('everything')), invalid);
+  await assert.rejects(() => jobApi.brew('Latte', anyArg('yes')), invalid);
+  await assert.rejects(() => kvApi.listMenu(anyArg('pizza')), invalid);
+  // An empty order is still refused with its own error.
+  await assert.rejects(() => dbApi.placeOrder('Tester', []), (e: unknown) => isBlocksError(e, 'EmptyOrder'));
 });

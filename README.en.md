@@ -55,7 +55,7 @@ Open <http://localhost:3000>.
 ### Tests
 
 ```bash
-npm run test:e2e         # API tests: call every block through the typed client (21)
+npm run test:e2e         # API tests: call every block through the typed client (22)
 npm run test:ui:install  # download Chromium for the UI tests (first time only, about 130 MB)
 npm run test:ui          # UI tests: drive the app in a browser with Playwright (23)
 npm test                 # both of the above

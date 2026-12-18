@@ -57,6 +57,19 @@ const scope = new Scope('cafe');
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const newId = () => randomUUID().slice(0, 8);
 
+/**
+ * API arguments arrive as JSON from any client: their TypeScript types are not checked
+ * on the wire. Each method parses its arguments first, so a wrong type or size is a
+ * 400 InvalidInput here instead of a crash or a database error further down.
+ */
+function parseArgs<T extends z.ZodTuple>(schema: T, args: unknown[]): z.output<T> {
+  const result = schema.safeParse(args);
+  if (!result.success) {
+    throw new ApiError(`Invalid input: ${z.prettifyError(result.error)}`, 400, { name: 'InvalidInput' });
+  }
+  return result.data;
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // Observability — Logger / Metrics / Tracer / Dashboard
 // Declared first because the other sections log and emit metrics.
@@ -192,6 +205,11 @@ const SEED_MENU: MenuItem[] = [
 const CATEGORIES = ['coffee', 'tea', 'food'] as const;
 type Category = (typeof CATEGORIES)[number];
 
+// Argument schemas shared by several methods (see parseArgs).
+const categoryArg = z.enum(CATEGORIES);
+const idArg = z.string().min(1).max(100);
+const langArg = z.string().max(20);
+
 async function listMenu(category?: Category): Promise<MenuItem[]> {
   const cats = category ? [category] : CATEGORIES;
   const items: MenuItem[] = [];
@@ -217,10 +235,15 @@ async function findMenuItem(name: string): Promise<MenuItem | null> {
 export const kvApi = new ApiNamespace(scope, 'kvApi', () => ({
   /** query() by partition key — one query per category. */
   async listMenu(category?: Category) {
+    [category] = parseArgs(z.tuple([categoryArg.optional()]), [category]);
     return listMenu(category);
   },
-  /** put() with a schema: invalid input is rejected by the block itself. */
+  /** put() with a schema: the block checks the whole item again before it writes. */
   async addItem(category: Category, name: string, icon: MenuIcon, price: number) {
+    [category, name, icon, price] = parseArgs(
+      z.tuple([categoryArg, menuItemSchema.shape.name, menuItemSchema.shape.icon, menuItemSchema.shape.price]),
+      [category, name, icon, price],
+    );
     const itemId = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 20)}-${newId()}`;
     const item: MenuItem = { category, itemId, name, icon, price, likes: 0, version: 1 };
     await menu.put({ category, itemId }, item, { ifNotExists: true });
@@ -229,6 +252,7 @@ export const kvApi = new ApiNamespace(scope, 'kvApi', () => ({
   },
   /** Conditional write: only succeeds if `version` is unchanged (optimistic locking). */
   async like(category: Category, itemId: string) {
+    [category, itemId] = parseArgs(z.tuple([categoryArg, idArg]), [category, itemId]);
     for (let attempt = 0; attempt < 5; attempt++) {
       const item = await menu.get({ category, itemId });
       if (!item) throw new ApiError('Menu item not found', 404, { name: 'MenuItemNotFound' });
@@ -243,6 +267,7 @@ export const kvApi = new ApiNamespace(scope, 'kvApi', () => ({
     throw new ApiError('Too many concurrent likes', 409, { name: 'LikeConflict', retriable: true });
   },
   async deleteItem(category: Category, itemId: string) {
+    [category, itemId] = parseArgs(z.tuple([categoryArg, idArg]), [category, itemId]);
     await menu.delete({ category, itemId });
     return { ok: true };
   },
@@ -302,6 +327,7 @@ export const realtimeApi = new ApiNamespace(scope, 'realtimeApi', () => ({
     return (await boardHistory.get('recent'))?.messages ?? [];
   },
   async announce(text: string) {
+    [text] = parseArgs(z.tuple([z.string().max(1000)]), [text]);
     const clean = text.trim().slice(0, 120);
     if (!clean) throw new ApiError('Message is empty', 400, { name: 'EmptyMessage' });
     await announce('announce', clean);
@@ -322,8 +348,7 @@ async function placeOrder(customer: string, lines: { item: string; qty: number }
   for (const line of lines) {
     const found = await findMenuItem(line.item);
     if (!found) throw new ApiError(`Unknown item: ${line.item}`, 400, { name: 'UnknownItem' });
-    const qty = Math.max(1, Math.min(10, Math.floor(line.qty)));
-    priced.push({ item: found.name, qty, unitPrice: found.price });
+    priced.push({ item: found.name, qty: line.qty, unitPrice: found.price });
   }
   const orderId = newId();
   // One transaction: the order and all its lines are written together, or not at all.
@@ -348,6 +373,14 @@ async function placeOrder(customer: string, lines: { item: string; qty: number }
 
 export const dbApi = new ApiNamespace(scope, 'dbApi', () => ({
   async placeOrder(customer: string, lines: { item: string; qty: number }[]) {
+    [customer, lines] = parseArgs(
+      z.tuple([
+        z.string().max(100),
+        // An empty list passes here and is refused by placeOrder() as EmptyOrder.
+        z.array(z.object({ item: z.string().min(1).max(100), qty: z.number().int().min(1).max(10) })).max(20),
+      ]),
+      [customer, lines],
+    );
     const name = customer.trim().slice(0, 30) || 'Guest';
     return placeOrder(name, lines);
   },
@@ -390,6 +423,11 @@ const photos = new FileBucket(scope, 'photos', {
 export const fileApi = new ApiNamespace(scope, 'fileApi', (context) => ({
   /** Returns an upload handle (a presigned PUT). The browser calls handle.upload(file). */
   async createUpload(fileName: string, contentType: string, size: number) {
+    // The bucket itself enforces allowedContentTypes and maxUploadBytes.
+    [fileName, contentType, size] = parseArgs(
+      z.tuple([z.string().max(255), z.string().min(1).max(100), z.number().int().positive()]),
+      [fileName, contentType, size],
+    );
     await auth.requireAuth(context);
     const safe = fileName.replace(/[^\w.-]+/g, '_').slice(-60) || 'photo';
     return photos.createUploadHandle(`gallery/${Date.now()}-${newId()}-${safe}`, {
@@ -412,6 +450,7 @@ export const fileApi = new ApiNamespace(scope, 'fileApi', (context) => ({
     return out.sort((a, b) => b.lastModified - a.lastModified).slice(0, 24);
   },
   async deletePhoto(path: string) {
+    [path] = parseArgs(z.tuple([z.string().max(300)]), [path]);
     await auth.requireAuth(context);
     if (!path.startsWith('gallery/')) throw new ApiError('Bad path', 400, { name: 'BadPath' });
     await photos.delete(path);
@@ -441,10 +480,12 @@ const brewJob = new AsyncJob(scope, 'brew', {
 export const jobApi = new ApiNamespace(scope, 'jobApi', () => ({
   /** submit() returns immediately with a jobId; the work happens later. */
   async brew(drink: string, burn: boolean) {
+    [drink, burn] = parseArgs(z.tuple([z.string().max(100), z.boolean()]), [drink, burn]);
     return brewJob.submit({ drink: drink.slice(0, 40) || 'Coffee', burn });
   },
   /** Poll this from the browser: queued → processing → complete / failed. */
   async status(jobId: string) {
+    [jobId] = parseArgs(z.tuple([idArg]), [jobId]);
     return brewJob.getStatus(jobId);
   },
 }));
@@ -501,6 +542,7 @@ export const cronApi = new ApiNamespace(scope, 'cronApi', () => ({
   },
   /** A CronJob has no "run now" method, so the demo calls the same handler function directly. */
   async runNow(job: 'cleaning' | 'daily-report') {
+    [job] = parseArgs(z.tuple([z.enum(['cleaning', 'daily-report'])]), [job]);
     return job === 'cleaning' ? cleaningTask('manual') : dailyReportTask('manual');
   },
 }));
@@ -553,6 +595,7 @@ const faqFolder = (lang: string) => (lang === 'ja' ? 'ja' : 'en'); // other lang
 
 export const kbApi = new ApiNamespace(scope, 'kbApi', () => ({
   async search(query: string, lang: string) {
+    [query, lang] = parseArgs(z.tuple([z.string().max(500), langArg]), [query, lang]);
     if (!query.trim()) return [];
     return faq.retrieve(query, { maxResults: 3, filter: { folder: { equals: faqFolder(lang) } } });
   },
@@ -607,14 +650,20 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
       return { conversationId: await barista.createConversationId(await userId()) };
     },
     async getChannel(channelId: string) {
+      [channelId] = parseArgs(z.tuple([idArg]), [channelId]);
       return { channel: await barista.getChannel(channelId, { userId: await userId() }) };
     },
     async getRawDescriptor(channelId: string) {
+      [channelId] = parseArgs(z.tuple([idArg]), [channelId]);
       const channel = await barista.getChannel(channelId, { userId: await userId() });
       const { __blocks, ...descriptor } = channel.toJSON();
       return descriptor;
     },
     async stream(message: string, lang: string, conversationId?: string, channelId?: string) {
+      [message, lang, conversationId, channelId] = parseArgs(
+        z.tuple([z.string().min(1).max(2000), langArg, idArg.optional(), idArg.optional()]),
+        [message, lang, conversationId, channelId],
+      );
       const user = await auth.requireAuth(context);
       await barista.stream(message, {
         conversationId,
@@ -624,6 +673,11 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
       });
     },
     async resume(channelId: string, responses: InterruptResponse[], lang: string, conversationId?: string) {
+      // Only the shape is checked here; the Agent block matches each interruptId itself.
+      [channelId, , lang, conversationId] = parseArgs(
+        z.tuple([idArg, z.array(z.looseObject({ interruptId: idArg })).max(20), langArg, idArg.optional()]),
+        [channelId, responses, lang, conversationId],
+      );
       const user = await auth.requireAuth(context);
       await barista.resume(channelId, responses, {
         conversationId,
@@ -632,9 +686,11 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
       });
     },
     async getConversation(conversationId: string) {
+      [conversationId] = parseArgs(z.tuple([idArg]), [conversationId]);
       return { messages: await barista.getConversation(conversationId, { userId: await userId() }) };
     },
     async getPendingInterrupts(conversationId: string) {
+      [conversationId] = parseArgs(z.tuple([idArg]), [conversationId]);
       return { interrupts: await barista.getPendingInterrupts(conversationId, { userId: await userId() }) };
     },
   };
@@ -706,6 +762,7 @@ export const settingApi = new ApiNamespace(scope, 'settingApi', (context) => ({
     return cafeStatus.get();
   },
   async update(open: boolean, banner: string) {
+    [open, banner] = parseArgs(z.tuple([z.boolean(), z.string().max(200)]), [open, banner]);
     await auth.requireAuth(context);
     await cafeStatus.put({ open, banner: banner.slice(0, 80) }); // validated against the schema
     log.info('Café status changed', { open });
@@ -733,6 +790,7 @@ export const secretApi = new ApiNamespace(scope, 'secretApi', (context) => ({
     };
   },
   async setPaymentKey(value: string) {
+    [value] = parseArgs(z.tuple([z.string().max(500)]), [value]);
     await auth.requireAuth(context);
     if (value.trim().length < 8) throw new ApiError('Use at least 8 characters', 400, { name: 'KeyTooShort' });
     await paymentKey.put(value.trim());
@@ -740,6 +798,7 @@ export const secretApi = new ApiNamespace(scope, 'secretApi', (context) => ({
   },
   /** Uses the secret on the server; only the signature leaves the backend. */
   async signReceipt(text: string) {
+    [text] = parseArgs(z.tuple([z.string().max(1000)]), [text]);
     const key = await receiptSigningKey.get();
     if (key === null) throw new ApiError('Signing key not configured', 500, { name: 'SecretNotConfigured' });
     return { text, signature: createHmac('sha256', key).update(text).digest('hex') };
@@ -752,6 +811,8 @@ export const secretApi = new ApiNamespace(scope, 'secretApi', (context) => ({
 export const observeApi = new ApiNamespace(scope, 'observeApi', () => ({
   /** Logger: writes one JSON line to stdout (CloudWatch Logs on AWS). */
   async writeLog(level: LogLine['level'], message: string) {
+    // `level` picks the Logger method below, so only the four level names may pass.
+    [level, message] = parseArgs(z.tuple([z.enum(['debug', 'info', 'warn', 'error']), z.string().max(1000)]), [level, message]);
     const text = message.slice(0, 120) || 'Hello from Blocks Café';
     const context = { table: Math.ceil(Math.random() * 8) };
     log[level](text, context);
@@ -765,6 +826,7 @@ export const observeApi = new ApiNamespace(scope, 'observeApi', () => ({
 
   /** Metrics: emits a CloudWatch metric (EMF). The counter copy is only for this UI. */
   async serveCup(drink: string) {
+    [drink] = parseArgs(z.tuple([z.string().max(100)]), [drink]);
     metrics.emit('CupsServed', 1, { unit: 'Count', dimensions: { drink: drink.slice(0, 30) || 'Coffee' } });
     return { total: await bump('CupsServed') };
   },
