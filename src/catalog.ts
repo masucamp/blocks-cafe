@@ -76,7 +76,11 @@ await handle.upload(file);`,
 export const authApi = auth.createApi();      // sign-up / sign-in state machine
 
 async memberSecret() { const user = await auth.requireAuth(context); ... }  // 401
-async staffOnly()    { await auth.requireRole(context, 'staff'); ... }      // 403`,
+async staffOnly()    { await auth.requireRole(context, 'staff'); ... }      // 403
+
+// Or guard a whole namespace: every method in \`methods\` needs a staff member
+export const settingApi = auth.protect(scope, 'settingApi',
+  { public: () => ({ get }), methods: () => ({ update }) }, { role: 'staff' });`,
   },
   {
     id: 'compute', className: 'Compute', icon: Cpu, aws: 'AWS Lambda / AWS Fargate', pkg: '@aws-cdk-blocks/bb-compute',

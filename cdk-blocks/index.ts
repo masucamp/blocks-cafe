@@ -18,7 +18,8 @@
  * block switches to its local mock automatically.
  *
  * Every ApiNamespace method is a public endpoint unless it calls
- * `auth.requireAuth(context)` (or `requireRole`). Look for those calls.
+ * `auth.requireAuth(context)` (or `requireRole`). Look for those calls, and for
+ * namespaces made with `auth.protect(...)`, whose `methods` need a session.
  */
 import { createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -30,6 +31,7 @@ import {
   AppSetting,
   AsyncJob,
   Auth,
+  AuthErrors,
   Compute,
   CronJob,
   Dashboard,
@@ -47,6 +49,7 @@ import {
   Secret,
   Tracer,
   getDeploymentType,
+  isAuthError,
   isBlocksError,
   sql,
 } from 'aws-cdk-blocks';
@@ -186,6 +189,20 @@ export const authDemoApi = new ApiNamespace(scope, 'authDemoApi', (context) => (
   async memberSecret() {
     const user = await auth.requireAuth(context);
     return { message: 'Members get 10% off today!', for: user.attributes.email ?? user.userId };
+  },
+  /**
+   * Whether the caller may use the staff-only methods. requireRole reads the groups live
+   * from the user pool, so this is right at once after becomeStaff; the groups on the
+   * session user (whoAmI) change only at the next sign-in.
+   */
+  async isStaff() {
+    try {
+      await auth.requireRole(context, 'staff');
+      return true;
+    } catch (e: unknown) {
+      if (isAuthError(e, AuthErrors.NotAuthenticated) || isAuthError(e, AuthErrors.NotAuthorized)) return false;
+      throw e;
+    }
   },
   /** "staff" group only (403 for other users). */
   async staffOnly() {
@@ -809,18 +826,29 @@ const cafeStatus = new AppSetting(scope, 'cafe-status', {
   schema: cafeStatusSchema,
 });
 
-export const settingApi = new ApiNamespace(scope, 'settingApi', (context) => ({
-  async get() {
-    return cafeStatus.get();
+// auth.protect: `public` methods need no session; `methods` run only for a signed-in member
+// of the "staff" group (401 when signed out, 403 for other users). Anyone can sign up, so
+// "signed in" alone would let any visitor change what every visitor sees.
+export const settingApi = auth.protect(
+  scope,
+  'settingApi',
+  {
+    public: () => ({
+      async get() {
+        return cafeStatus.get();
+      },
+    }),
+    methods: () => ({
+      async update(open: boolean, banner: string) {
+        [open, banner] = parseArgs(z.tuple([z.boolean(), z.string().max(200)]), [open, banner]);
+        await cafeStatus.put({ open, banner: banner.slice(0, 80) }); // validated against the schema
+        log.info('Café status changed', { open });
+        return cafeStatus.get();
+      },
+    }),
   },
-  async update(open: boolean, banner: string) {
-    [open, banner] = parseArgs(z.tuple([z.boolean(), z.string().max(200)]), [open, banner]);
-    await auth.requireAuth(context);
-    await cafeStatus.put({ open, banner: banner.slice(0, 80) }); // validated against the schema
-    log.info('Café status changed', { open });
-    return cafeStatus.get();
-  },
-}));
+  { role: 'staff' },
+);
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Secret — payment provider key (AWS Secrets Manager on AWS)
@@ -830,32 +858,41 @@ const paymentKey = new Secret(scope, 'payment-key', { allowRuntimeWrite: true })
 /** Seeded with a random value; used to sign receipts (HMAC). */
 const receiptSigningKey = new Secret(scope, 'receipt-signing-key', { generate: true });
 
-export const secretApi = new ApiNamespace(scope, 'secretApi', (context) => ({
-  /** Never return a secret itself — only whether it is set and a masked preview. */
-  async status() {
-    const value = await paymentKey.get();
-    const versions = await paymentKey.listVersions();
-    return {
-      configured: value !== null,
-      preview: value ? `${value.slice(0, 4)}${'•'.repeat(Math.max(0, Math.min(12, value.length - 4)))}` : null,
-      versions: versions.length,
-    };
+// Storing the payment key is for staff only (see settingApi for how auth.protect works).
+export const secretApi = auth.protect(
+  scope,
+  'secretApi',
+  {
+    public: () => ({
+      /** Never return a secret itself — only whether it is set and a masked preview. */
+      async status() {
+        const value = await paymentKey.get();
+        const versions = await paymentKey.listVersions();
+        return {
+          configured: value !== null,
+          preview: value ? `${value.slice(0, 4)}${'•'.repeat(Math.max(0, Math.min(12, value.length - 4)))}` : null,
+          versions: versions.length,
+        };
+      },
+      /** Uses the secret on the server; only the signature leaves the backend. */
+      async signReceipt(text: string) {
+        [text] = parseArgs(z.tuple([z.string().max(1000)]), [text]);
+        const key = await receiptSigningKey.get();
+        if (key === null) throw new ApiError('Signing key not configured', 500, { name: 'SecretNotConfigured' });
+        return { text, signature: createHmac('sha256', key).update(text).digest('hex') };
+      },
+    }),
+    methods: () => ({
+      async setPaymentKey(value: string) {
+        [value] = parseArgs(z.tuple([z.string().max(500)]), [value]);
+        if (value.trim().length < 8) throw new ApiError('Use at least 8 characters', 400, { name: 'KeyTooShort' });
+        await paymentKey.put(value.trim());
+        return { ok: true };
+      },
+    }),
   },
-  async setPaymentKey(value: string) {
-    [value] = parseArgs(z.tuple([z.string().max(500)]), [value]);
-    await auth.requireAuth(context);
-    if (value.trim().length < 8) throw new ApiError('Use at least 8 characters', 400, { name: 'KeyTooShort' });
-    await paymentKey.put(value.trim());
-    return { ok: true };
-  },
-  /** Uses the secret on the server; only the signature leaves the backend. */
-  async signReceipt(text: string) {
-    [text] = parseArgs(z.tuple([z.string().max(1000)]), [text]);
-    const key = await receiptSigningKey.get();
-    if (key === null) throw new ApiError('Signing key not configured', 500, { name: 'SecretNotConfigured' });
-    return { text, signature: createHmac('sha256', key).update(text).digest('hex') };
-  },
-}));
+  { role: 'staff' },
+);
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Observability APIs — Logger / Metrics / Tracer / Dashboard demos

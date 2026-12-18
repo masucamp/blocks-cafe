@@ -47,7 +47,7 @@ npm run dev
 
 ブラウザで <http://localhost:3000> を開きます。
 
-- **サインイン**: 一部のデモ（FileBucket、Agent、EmailClient など）はサインインが必要です。任意のメールアドレス（例: `you@example.com`）とパスワードで「Create Account」してください。ローカルではメールは届きません。**6 桁の確認コードは `npm run dev` のターミナルに表示されます**（`[auth] signUp code for ...`）。
+- **サインイン**: 一部のデモ（FileBucket、Agent、EmailClient など）はサインインが必要です。AppSetting と Secret の変更は、さらに `staff` グループのメンバーに限られます。ローカルでは Auth のページのボタンで参加できます。任意のメールアドレス（例: `you@example.com`）とパスワードで「Create Account」してください。ローカルではメールは届きません。**6 桁の確認コードは `npm run dev` のターミナルに表示されます**（`[auth] signUp code for ...`）。
 - **Agent（AI バリスタ）**: ローカルでは決まった応答を返す「canned」モデルが動きます（返答は英語です）。メッセージに `menu` / `faq` / `order` が含まれるとツールを呼び出します。画面の「例」ボタンを押すと試せます。
 - **CronJob**: `rate(1 minute)` の初回実行は起動の約 60 秒後です。「今すぐ実行」でも試せます。
 - **Realtime**: 注文ボードを 2 つのタブで開くと、注文やお知らせが両方に届きます。
@@ -55,9 +55,9 @@ npm run dev
 ### テスト
 
 ```bash
-npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（25 件）
+npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（26 件）
 npm run test:ui:install  # 画面のテストに使う Chromium をダウンロード（初回だけ。約 130 MB）
-npm run test:ui          # 画面のテスト: Playwright でブラウザを操作する（23 件）
+npm run test:ui          # 画面のテスト: Playwright でブラウザを操作する（24 件）
 npm test                 # 上の 2 つを続けて実行
 npm run typecheck
 ```

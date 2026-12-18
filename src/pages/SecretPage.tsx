@@ -1,7 +1,7 @@
 import { Circle, CircleCheck, Lock } from 'lucide-react';
 import { useState } from 'react';
 import { secretApi } from 'cdk-blocks';
-import { BlockPage, Card, ErrorLine, RequireUser, useAction, useLoad, Tip } from '../components';
+import { BlockPage, Card, ErrorLine, RequireStaff, useAction, useLoad, Tip } from '../components';
 import { useI18n } from '../i18n';
 
 export function SecretPage() {
@@ -25,7 +25,7 @@ export function SecretPage() {
               <br /><span className="muted small">{t('sec.versions', { n: status.data.versions })}</span>
             </p>
           )}
-          <RequireUser>
+          <RequireStaff>
             <form className="form-row" onSubmit={async (e) => {
               e.preventDefault();
               const ok = await run(() => secretApi.setPaymentKey(value));
@@ -34,7 +34,7 @@ export function SecretPage() {
               <input className="grow" type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} placeholder={t('sec.placeholder')} />
               <Tip text={t('tip.secStore')} align="end"><button className="primary" disabled={busy}>{t('sec.store')}</button></Tip>
             </form>
-          </RequireUser>
+          </RequireStaff>
         </Card>
         <Card title={`${t('sec.sign')} — { generate: true }`}>
           <div className="form-row">

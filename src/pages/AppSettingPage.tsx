@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { settingApi } from 'cdk-blocks';
-import { BlockPage, Card, ErrorLine, Json, RequireUser, STATUS_EVENT, useAction, useLoad, Tip } from '../components';
+import { BlockPage, Card, ErrorLine, Json, RequireStaff, STATUS_EVENT, useAction, useLoad, Tip } from '../components';
 import { useI18n } from '../i18n';
 
 export function AppSettingPage() {
@@ -29,12 +29,12 @@ export function AppSettingPage() {
     <BlockPage id="appsetting">
       <div className="two-col">
         <Card title="put(value)">
-          <RequireUser>
+          <RequireStaff>
             <label className="check"><input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} /> {t('set.open')}</label>
             <label>{t('set.banner')}<input value={banner} maxLength={80} onChange={(e) => setBanner(e.target.value)} /></label>
             <Tip text={t('tip.setSave')}><button className="primary" disabled={busy} onClick={save}>{t('set.save')}</button></Tip>
             <ErrorLine error={error} />
-          </RequireUser>
+          </RequireStaff>
         </Card>
         <Card title={`${t('set.current')} — get()`}>
           <ErrorLine error={current.error} />

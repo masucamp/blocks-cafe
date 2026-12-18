@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, CircleCheck, FlaskConical, Info, Link2, List, Tr
 import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { ApiError } from 'aws-cdk-blocks/client';
 import { Authenticator, type AuthUserOf } from 'aws-cdk-blocks/ui';
-import { authApi } from 'cdk-blocks';
+import { authApi, authDemoApi } from 'cdk-blocks';
 import { LINKS, STORY, blockById, chapterOf, type BlockId } from './catalog';
 import { useI18n, type MessageKey } from './i18n';
 
@@ -153,6 +153,27 @@ export function RequireUser({ children }: { children: ReactNode }) {
       <p>{t('common.signInRequired')}</p>
       <p className="muted small">{t('common.codeHint')}</p>
       <SignInBox />
+    </div>
+  );
+}
+
+/**
+ * Shows its children to members of the "staff" group. A signed-out visitor sees the sign-in
+ * form; a signed-in user outside the group sees why, with a link to the Auth page.
+ * The backend enforces the same rule (auth.protect with role 'staff'); this only explains it.
+ */
+export function RequireStaff({ children }: { children: ReactNode }) {
+  const user = useUser();
+  const { t } = useI18n();
+  // Groups can change during the session (becomeStaff), so ask the server, not the cached user.
+  const staff = useLoad(() => (user ? authDemoApi.isStaff() : Promise.resolve(false)), [user]);
+  if (!user) return <RequireUser>{children}</RequireUser>;
+  if (staff.data === undefined) return null;
+  if (staff.data) return <>{children}</>;
+  return (
+    <div className="notice" data-testid="staff-required">
+      <p><Info size={16} aria-hidden /> {t('common.staffRequired')}</p>
+      <p><BlockLink id="auth" /></p>
     </div>
   );
 }

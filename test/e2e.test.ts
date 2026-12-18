@@ -12,7 +12,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isBlocksError } from 'aws-cdk-blocks/client';
-import { getLastAuthCode, installCookieJar, isServerRunning } from 'aws-cdk-blocks/utils';
+import { createTestClient, getLastAuthCode, installCookieJar, isServerRunning } from 'aws-cdk-blocks/utils';
 
 const isWin = process.platform === 'win32';
 installCookieJar();
@@ -149,7 +149,10 @@ test('Auth: sign up, confirm with the code, signed in', async () => {
 test('Auth: requireRole — 403 until the user joins "staff"', async () => {
   await assert.rejects(() => authDemoApi.staffOnly(), (e: unknown) => isBlocksError(e, 'NotAuthorizedException'));
   if (testUrl) return;
+  assert.strictEqual(await authDemoApi.isStaff(), false);
   await authDemoApi.becomeStaff();
+  // requireRole reads the groups live, so the change applies at the next request.
+  assert.strictEqual(await authDemoApi.isStaff(), true);
   const memo = await authDemoApi.staffOnly();
   assert.match(memo.message, /milk/);
 });
@@ -288,20 +291,46 @@ test('EmailClient: sends a receipt to the signed-in user and rate-limits', async
 
 // ─── AppSetting / Secret ──────────────────────────────────────────────────────
 
-test('AppSetting: read and update the café status', async () => {
+// The main test user joined "staff" in the requireRole test; becomeStaff works only locally.
+const needsStaff = { skip: testUrl && 'needs a staff user, and becomeStaff is local only' };
+
+test('AppSetting: read and update the café status', needsStaff, async () => {
   const before = await settingApi.get();
   const after = await settingApi.update(!before.open, 'Test banner');
   assert.strictEqual(after.open, !before.open);
   await settingApi.update(before.open, before.banner);
 });
 
-test('Secret: store a key and only see a masked preview', async () => {
+test('Secret: store a key and only see a masked preview', needsStaff, async () => {
   await secretApi.setPaymentKey('sk_test_1234567890');
   const status = await secretApi.status();
   assert.strictEqual(status.configured, true);
   assert.ok(status.preview?.startsWith('sk_t') && !status.preview.includes('1234567890'));
   const signed = await secretApi.signReceipt('hello');
   assert.match(signed.signature, /^[0-9a-f]{64}$/);
+});
+
+test('AppSetting and Secret: only staff may change them (auth.protect with role)', async () => {
+  const notAuthenticated = (e: unknown) => isBlocksError(e, 'NotAuthenticatedException');
+  const notAuthorized = (e: unknown) => isBlocksError(e, 'NotAuthorizedException');
+
+  // Signed out: the public methods work, the protected ones are 401.
+  const visitor = createTestClient(app);
+  assert.strictEqual(typeof (await visitor.settingApi.get()).open, 'boolean');
+  assert.strictEqual(typeof (await visitor.secretApi.status()).configured, 'boolean');
+  await assert.rejects(() => visitor.settingApi.update(false, 'Closed by a visitor'), notAuthenticated);
+  await assert.rejects(() => visitor.secretApi.setPaymentKey('sk_visitor_123456'), notAuthenticated);
+  assert.strictEqual(await visitor.authDemoApi.isStaff(), false);
+
+  // Signed in, but not in "staff": 403.
+  const customer = createTestClient(app);
+  const email = `customer-${Date.now().toString(36)}@example.com`;
+  await customer.authApi.setAuthState({ action: 'signUp', username: email, password });
+  await customer.authApi.setAuthState({ action: 'confirmSignUp', username: email, code: await getLastAuthCode(email) });
+  await customer.authApi.setAuthState({ action: 'autoSignIn', username: email });
+  await assert.rejects(() => customer.settingApi.update(false, 'Closed by a customer'), notAuthorized);
+  await assert.rejects(() => customer.secretApi.setPaymentKey('sk_customer_123456'), notAuthorized);
+  assert.strictEqual(await customer.authDemoApi.isStaff(), false);
 });
 
 // ─── Logger / Metrics / Tracer ────────────────────────────────────────────────
