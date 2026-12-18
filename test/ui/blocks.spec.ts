@@ -87,7 +87,9 @@ test.describe('KVStore', () => {
 test.describe('AsyncJob', () => {
   test('a normal job completes; a job set to fail is retried and ends as failed', async ({ page }) => {
     test.setTimeout(90_000);
-    await openIn(page, 'en', 'asyncjob');
+    await openIn(page, 'en', 'auth');
+    await signUp(page); // starting a job needs a sign-in
+    await page.goto('/#/asyncjob');
     const submit = page.getByRole('button', { name: 'Brew in the background' });
 
     await submit.click();

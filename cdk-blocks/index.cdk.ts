@@ -15,6 +15,13 @@ const previewMode = app.node.tryGetContext('previewMode') === 'true';
 const projectRoot = app.node.tryGetContext('projectRoot') || process.cwd();
 
 const stackName = getStackName({ sandbox: sandboxMode, projectRoot });
+
+// Opt-in AWS WAF with a per-IP rate limit: CAFE_WAF=true npm run deploy. It covers callers who are
+// not signed in (placing an order), which the per-user limits in index.ts cannot. Off by default:
+// a web ACL costs money every month, and the CloudFront one on Hosting can only be created in
+// us-east-1: elsewhere synth fails with WafRegionError when the Region is known, or the deploy
+// fails when it is not. See "Limits against overuse" in the README.
+const waf = process.env.CAFE_WAF === 'true';
 export const blocksStack = await BlocksStack.create(app, stackName, {
   backendHandlerPath: join(__dirname, 'index.handler.ts'),
   backendCDKPath: join(__dirname, 'index.ts'),
@@ -23,6 +30,8 @@ export const blocksStack = await BlocksStack.create(app, stackName, {
     // computeApi runs on its own Lambda (the Compute Block); serve it only there.
     strictNamespacePlacement: true,
   },
+  // Direct calls to the API Gateway stage (a REGIONAL web ACL, any Region).
+  ...(waf ? { apiWaf: { enabled: true } } : {}),
 });
 
 // Add static site hosting when deploying, and to a preview sandbox in preview
@@ -34,5 +43,7 @@ if (!sandboxMode || previewMode) {
     buildCommand: 'npm run build',
     buildOutputDir: 'dist',
     api: blocksStack,
+    // Browser traffic through CloudFront (a CLOUDFRONT web ACL, us-east-1 only). The preview door has no CloudFront.
+    ...(waf && !previewMode ? { frontDoor: { features: { waf: { enabled: true } } } } : {}),
   });
 }

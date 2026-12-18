@@ -1,7 +1,7 @@
 import { CircleCheck, CircleX, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { jobApi } from 'cdk-blocks';
-import { BlockLink, BlockPage, Card, ErrorLine, useAction, Tip } from '../components';
+import { BlockLink, BlockPage, Card, ErrorLine, RequireUser, Tip, useAction } from '../components';
 import { useI18n, type MessageKey } from '../i18n';
 
 type JobState = 'queued' | 'processing' | 'complete' | 'failed';
@@ -38,15 +38,17 @@ export function AsyncJobPage() {
   return (
     <BlockPage id="asyncjob">
       <Card title="submit() → getStatus()">
-        <div className="form-row">
-          <label>{t('job.drink')}
-            <select value={drink} onChange={(e) => setDrink(e.target.value)}>
-              {['Espresso', 'Latte', 'Cold Brew', 'Matcha Latte'].map((d) => <option key={d}>{d}</option>)}
-            </select>
-          </label>
-          <label className="check"><input type="checkbox" checked={burn} onChange={(e) => setBurn(e.target.checked)} /> <TriangleAlert size={16} aria-hidden /> {t('job.burn')}</label>
-          <Tip text={t('tip.jobSubmit')} align="end"><button className="primary" disabled={busy} onClick={submit}>{t('job.submit')}</button></Tip>
-        </div>
+        <RequireUser>
+          <div className="form-row">
+            <label>{t('job.drink')}
+              <select value={drink} onChange={(e) => setDrink(e.target.value)}>
+                {['Espresso', 'Latte', 'Cold Brew', 'Matcha Latte'].map((d) => <option key={d}>{d}</option>)}
+              </select>
+            </label>
+            <label className="check"><input type="checkbox" checked={burn} onChange={(e) => setBurn(e.target.checked)} /> <TriangleAlert size={16} aria-hidden /> {t('job.burn')}</label>
+            <Tip text={t('tip.jobSubmit')} align="end"><button className="primary" disabled={busy} onClick={submit}>{t('job.submit')}</button></Tip>
+          </div>
+        </RequireUser>
         <ErrorLine error={error} />
         {jobs.some((j) => j.state === 'complete') && <p className="next-steps" data-testid="next-steps">{t('story.thenSee')} <BlockLink id="realtime" /> <BlockLink id="metrics" /></p>}
         <ul className="job-list">

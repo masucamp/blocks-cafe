@@ -176,6 +176,52 @@ const auth = new Auth(scope, 'auth', {
 });
 
 /** Sign-up / sign-in state machine used by the UI components. */
+// ─── Per-user limits ─────────────────────────────────────────────────────────
+// Signing up is free, so a sign-in alone does not stop one user from posting to the board,
+// queueing jobs, sending mail or calling Bedrock in a loop. This is the per-user counter the
+// EmailClient docs sketch ("Per-user send limit"): one key per user and fixed time window, so
+// each window starts on a fresh key and the old one expires on its own (expiresAt on the put),
+// updated with a conditional put, so two concurrent calls cannot both take the last slot.
+// (Only the server writes these counts, so the store needs no schema.)
+const LIMITS = {
+  announce: { max: 10, windowSeconds: 3600 }, // board posts per hour
+  brew: { max: 20, windowSeconds: 3600 }, // background jobs per hour
+  barista: { max: 30, windowSeconds: 86_400 }, // AI barista messages per day (Bedrock on AWS)
+  email: { max: 1, windowSeconds: 10 }, // receipt emails per 10 seconds
+} as const;
+type LimitedAction = keyof typeof LIMITS;
+
+const usageCounts = new KVStore<number>(scope, 'usage-counts');
+
+/** Takes one slot of `action` for this user, or throws 429 TooManyRequests when the window is full. */
+async function takeSlot(action: LimitedAction, userSub: string): Promise<void> {
+  const { max, windowSeconds } = LIMITS[action];
+  const windowStart = Math.floor(Date.now() / 1000 / windowSeconds) * windowSeconds;
+  const key = `${action}:${userSub}:${windowStart}`;
+  const expiresAt = windowStart + windowSeconds;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    // A strongly consistent read sees the latest count, so fewer calls lose the race below.
+    const count = await usageCounts.get(key, { consistentRead: true });
+    if (count !== null && count >= max) {
+      throw new ApiError(`Limit reached (${max} per ${windowSeconds} s). Try again later.`, 429, {
+        name: 'TooManyRequests',
+        retriable: true,
+      });
+    }
+    try {
+      await usageCounts.put(
+        key,
+        (count ?? 0) + 1,
+        count === null ? { ifNotExists: true, expiresAt } : { ifValueEquals: count, expiresAt },
+      );
+      return;
+    } catch (e: unknown) {
+      if (!lostWriteRace(e)) throw e; // another call took a slot first: read again
+    }
+  }
+  throw new ApiError('Too many requests at once. Try again.', 429, { name: 'TooManyRequests', retriable: true });
+}
+
 export const authApi = auth.createApi();
 
 export const authDemoApi = new ApiNamespace(scope, 'authDemoApi', (context) => ({
@@ -387,23 +433,29 @@ async function announce(kind: BoardMessage['kind'], text: string) {
   await realtime.publish('board', BOARD_CHANNEL, message);
 }
 
-export const realtimeApi = new ApiNamespace(scope, 'realtimeApi', () => ({
-  /** Returns a channel handle; the browser calls .subscribe() on it. Publishing stays on the server. */
-  async subscribeBoard() {
-    return realtime.getChannel('board', BOARD_CHANNEL, { scope: 'exact' });
-  },
-  /** The last messages, newest first, for a page that was not subscribed when they were sent. */
-  async recentBoard() {
-    return (await boardHistory.get('recent'))?.messages ?? [];
-  },
-  async announce(text: string) {
-    [text] = parseArgs(z.tuple([z.string().max(1000)]), [text]);
-    const clean = text.trim().slice(0, 120);
-    if (!clean) throw new ApiError('Message is empty', 400, { name: 'EmptyMessage' });
-    await announce('announce', clean);
-    return { ok: true };
-  },
-}));
+// Anyone can watch the board; posting needs a sign-in and is limited per user.
+export const realtimeApi = auth.protect(scope, 'realtimeApi', {
+  public: () => ({
+    /** Returns a channel handle; the browser calls .subscribe() on it. Publishing stays on the server. */
+    async subscribeBoard() {
+      return realtime.getChannel('board', BOARD_CHANNEL, { scope: 'exact' });
+    },
+    /** The last messages, newest first, for a page that was not subscribed when they were sent. */
+    async recentBoard() {
+      return (await boardHistory.get('recent'))?.messages ?? [];
+    },
+  }),
+  methods: (_context, user) => ({
+    async announce(text: string) {
+      [text] = parseArgs(z.tuple([z.string().max(1000)]), [text]);
+      const clean = text.trim().slice(0, 120);
+      if (!clean) throw new ApiError('Message is empty', 400, { name: 'EmptyMessage' });
+      await takeSlot('announce', user.userSub);
+      await announce('announce', clean);
+      return { ok: true };
+    },
+  }),
+});
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Database — orders in PostgreSQL (Aurora DSQL on AWS, PGlite locally)
@@ -575,18 +627,24 @@ const brewJob = new AsyncJob(scope, 'brew', {
   },
 });
 
-export const jobApi = new ApiNamespace(scope, 'jobApi', () => ({
-  /** submit() returns immediately with a jobId; the work happens later. */
-  async brew(drink: string, burn: boolean) {
-    [drink, burn] = parseArgs(z.tuple([z.string().max(100), z.boolean()]), [drink, burn]);
-    return brewJob.submit({ drink: drink.slice(0, 40) || 'Coffee', burn });
-  },
-  /** Poll this from the browser: queued → processing → complete / failed. */
-  async status(jobId: string) {
-    [jobId] = parseArgs(z.tuple([idArg]), [jobId]);
-    return brewJob.getStatus(jobId);
-  },
-}));
+// Each job runs on SQS + Lambda on AWS, so starting one needs a sign-in and is limited per user.
+export const jobApi = auth.protect(scope, 'jobApi', {
+  public: () => ({
+    /** Poll this from the browser: queued → processing → complete / failed. */
+    async status(jobId: string) {
+      [jobId] = parseArgs(z.tuple([idArg]), [jobId]);
+      return brewJob.getStatus(jobId);
+    },
+  }),
+  methods: (_context, user) => ({
+    /** submit() returns immediately with a jobId; the work happens later. */
+    async brew(drink: string, burn: boolean) {
+      [drink, burn] = parseArgs(z.tuple([z.string().max(100), z.boolean()]), [drink, burn]);
+      await takeSlot('brew', user.userSub);
+      return brewJob.submit({ drink: drink.slice(0, 40) || 'Coffee', burn });
+    },
+  }),
+});
 
 // ═════════════════════════════════════════════════════════════════════════════
 // CronJob — scheduled tasks (EventBridge Scheduler + Lambda on AWS)
@@ -763,6 +821,7 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
         [message, lang, conversationId, channelId],
       );
       const user = await auth.requireAuth(context);
+      await takeSlot('barista', user.userSub); // each message is a Bedrock call on AWS
       await barista.stream(message, {
         conversationId,
         channelId,
@@ -821,10 +880,6 @@ export const emailApi = new ApiNamespace(scope, 'emailApi', (context) => ({
     const user = await auth.requireAuth(context);
     const to = user.attributes.email;
     if (!to) throw new ApiError('Your account has no email address', 400, { name: 'NoEmail' });
-    const recent = await Array.fromAsync(
-      outbox.query({ where: { userSub: { equals: user.userSub }, sentAt: { greaterThan: Date.now() - 10_000 } } }),
-    );
-    if (recent.length > 0) throw new ApiError('Please wait 10 seconds', 429, { name: 'TooManyEmails', retriable: true });
 
     // The receipt of the user's own latest order, never anyone else's.
     const latest = await ordersDb.queryOne<{ id: string }>(sql`
@@ -833,6 +888,8 @@ export const emailApi = new ApiNamespace(scope, 'emailApi', (context) => ({
     if (!receipt) throw new ApiError('You have no orders yet', 404, { name: 'NoOrders' });
     const subject = 'Your Blocks Café receipt';
     const body = ['Thank you for visiting Blocks Café!', '', receipt].join('\n');
+    // Only a mail that will really go out takes a slot.
+    await takeSlot('email', user.userSub);
     const { messageId } = await mailer.send({ to, subject, body, html: `<pre>${body.replace(/</g, '&lt;')}</pre>` });
     await outbox.put({ userSub: user.userSub, sentAt: Date.now() }, { messageId, to, subject });
     return { messageId, to, subject, body };

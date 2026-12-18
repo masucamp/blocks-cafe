@@ -1,7 +1,7 @@
 import { Circle, Coffee, Megaphone, Receipt } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { realtimeApi } from 'cdk-blocks';
-import { BlockPage, Card, ErrorLine, fmtTime, useAction, Tip } from '../components';
+import { BlockPage, Card, ErrorLine, fmtTime, RequireUser, Tip, useAction } from '../components';
 import { useI18n } from '../i18n';
 
 type BoardMessage = { kind: 'order' | 'brew' | 'announce'; text: string; at: number };
@@ -61,10 +61,12 @@ export function RealtimePage() {
       <Card title="publish() → channel.subscribe()" aside={
         <span className={`pill ${connected ? 'ok' : ''}`}>{connected ? <><Circle size={10} fill="currentColor" aria-hidden /> {t('rt.connected')}</> : <><Circle size={10} aria-hidden /> {t('rt.connecting')}</>}</span>
       }>
-        <form className="form-row" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <input className="grow" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('rt.placeholder')} maxLength={120} />
-          <Tip text={t('tip.rtAnnounce')} align="end"><button className="primary" disabled={busy || !text.trim()}><Megaphone size={16} aria-hidden /> {t('rt.announce')}</button></Tip>
-        </form>
+        <RequireUser>
+          <form className="form-row" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+            <input className="grow" value={text} onChange={(e) => setText(e.target.value)} placeholder={t('rt.placeholder')} maxLength={120} />
+            <Tip text={t('tip.rtAnnounce')} align="end"><button className="primary" disabled={busy || !text.trim()}><Megaphone size={16} aria-hidden /> {t('rt.announce')}</button></Tip>
+          </form>
+        </RequireUser>
         <ErrorLine error={error} />
         <p className="muted small">{t('rt.hint')}</p>
         <ul className="board">
