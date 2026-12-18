@@ -90,7 +90,20 @@ The frontend imports the backend directly (`import { kvApi } from 'cdk-blocks'`)
 
 ## Deploy to AWS (optional)
 
-> This creates real AWS resources that cost money (Aurora DSQL, Bedrock, CloudFront, a CloudWatch dashboard, …). Delete them when you are done.
+> [!WARNING]
+> This creates real AWS resources that cost money, and so does the `npm run sandbox` environment. Delete them when you are done (`npm run destroy`, `npm run sandbox:destroy`).
+
+Some costs keep running until you delete the stack, even with no visitors; others depend on use. The prices below are the ones the CDK Blocks docs give; check the AWS pricing pages for current prices.
+
+- **Costs that keep running with no visitors**
+  - Secrets Manager: $0.40 per secret per month, no free tier. The app has 2 secrets.
+  - The CloudWatch dashboard: $3 per month beyond the free tier of 3 dashboards.
+  - The `cleaning` CronJob runs every minute, so it keeps causing Lambda invocations, KVStore writes and logs.
+- **Costs that depend on use**
+  - The AI barista calls Bedrock for every message, and AgentCore Runtime bills while a conversation is active.
+  - CloudWatch custom metrics: about $0.30 per month for each metric name and dimension combination that is sent.
+  - Aurora DSQL, Lambda, API Gateway, DynamoDB, S3, CloudFront, and the KnowledgeBase embeddings and searches.
+- **Only if you turn it on**: AWS WAF (`CAFE_WAF=true`) costs money every month (see "Limits against overuse").
 
 1. Configure AWS credentials (for example `aws login`) and bootstrap CDK once (the deploy prints the command).
 2. Set environment variables:
@@ -129,6 +142,8 @@ Ordering needs no sign-in, so it is protected per IP address rather than per use
 
 1. Create an AWS CodeConnections connection to GitHub in the console and approve it.
 2. `npm run pipeline:deploy -- -c connectionArn=<connection ARN>` (add `-c repo=<owner>/<repo>` for a fork).
+
+The pipeline has its own costs (CodePipeline and CodeBuild), and it deploys the app to production, so the app's costs above apply too. `npm run destroy` does not remove the pipeline. When you no longer need it, delete the pipeline stack (`BlocksCafePipeline`) and the stacks it deployed in the CloudFormation console.
 
 ## Notes
 
