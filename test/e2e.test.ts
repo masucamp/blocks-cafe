@@ -339,6 +339,46 @@ test('KnowledgeBase: retrieves FAQ chunks in English and Japanese', async () => 
   assert.ok(ja.length > 0 && /営業/.test(ja[0].text));
 });
 
+// ─── Agent ────────────────────────────────────────────────────────────────────
+
+/** Polls until check() returns true, or fails after `ms`. */
+async function eventually(check: () => Promise<boolean>, ms = 10_000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await check()) return;
+  assert.fail(`not true within ${ms} ms`);
+}
+
+// The placeOrder tool makes a new order id each time it runs (a tool handler gets no tool-call id),
+// so a resent approval must not run it again: agentApi.resume passes each approval on only once.
+test('Agent: an approved order is placed once, however often the approval is sent (issue #27)',
+  { skip: testUrl && 'needs the local canned model, which always orders one Latte' },
+  async () => {
+    const customer = await signedInCustomer();
+    const { conversationId } = await customer.agentApi.createConversation();
+    await customer.agentApi.stream('I want to order a latte', 'en', conversationId);
+    let pending: { id: string; name: string }[] = [];
+    await eventually(async () => {
+      pending = (await customer.agentApi.getPendingInterrupts(conversationId)).interrupts;
+      return pending.length > 0;
+    });
+    assert.match(pending[0].name, /^approve:placeOrder:/);
+
+    // A client that retries: the same approval twice at once, then once more after the order.
+    const approval = [{ interruptId: pending[0].id, approved: true }];
+    await Promise.all([
+      customer.agentApi.resume(conversationId, approval, 'en', conversationId),
+      customer.agentApi.resume(conversationId, approval, 'en', conversationId),
+    ]);
+    await eventually(async () => (await customer.dbApi.myOrders()).length > 0);
+    await customer.agentApi.resume(conversationId, approval, 'en', conversationId);
+    await sleep(2000); // time for a second run, if there were one
+
+    const orders = await customer.dbApi.myOrders();
+    assert.strictEqual(orders.length, 1);
+    assert.strictEqual(orders[0].items, 'Latte x1');
+    assert.deepStrictEqual((await customer.agentApi.getPendingInterrupts(conversationId)).interrupts, []);
+  },
+);
+
 // ─── EmailClient ──────────────────────────────────────────────────────────────
 
 test('EmailClient: sends a receipt to the signed-in user and rate-limits', async () => {
