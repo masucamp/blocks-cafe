@@ -172,3 +172,36 @@ test.describe('AppSetting and Secret', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('Secret', () => {
+  test('a signed receipt verifies, and a changed one does not', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'en', 'auth');
+    await signUp(page);
+
+    // An order to sign.
+    await page.goto('/#/database');
+    await page.locator('.order-line', { hasText: /^\s*Latte/ }).getByRole('button', { name: '＋' }).click();
+    await page.getByRole('button', { name: 'Place order' }).click();
+    const placed = (await page.locator('p.success').textContent()) ?? '';
+    const orderId = /#(\w+)/.exec(placed)?.[1];
+    expect(orderId).toBeTruthy();
+
+    // The page never shows any part of the payment key.
+    await page.goto('/#/secret');
+    await expect(page.locator('main')).not.toContainText('sk_');
+
+    // The newest order is preselected; the server writes and signs its receipt.
+    await page.getByRole('button', { name: 'Sign a receipt' }).click();
+    await expect(page.getByTestId('receipt-text')).toHaveValue(new RegExp(`#${orderId}`));
+    await page.getByRole('button', { name: 'Verify' }).click();
+    await expect(page.getByTestId('receipt-valid')).toBeVisible();
+
+    // Change one character: the signature no longer matches.
+    const text = await page.getByTestId('receipt-text').inputValue();
+    await page.getByTestId('receipt-text').fill(text.replace('Latte x1', 'Latte x9'));
+    await page.getByRole('button', { name: 'Verify' }).click();
+    await expect(page.getByTestId('receipt-invalid')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+});

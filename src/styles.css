@@ -86,13 +86,14 @@ button:disabled { opacity: 0.5; cursor: default; }
 button.primary, .button.primary { background: var(--cafe-brown); border-color: var(--cafe-brown); color: var(--bb-color-accent-text); }
 button.primary:hover:not(:disabled), .button.primary:hover { background: var(--bb-color-accent-hover); border-color: var(--bb-color-accent-hover); }
 button.ghost { border-color: transparent; background: transparent; }
-input, select {
+input, select, textarea {
   padding: 6px 10px; margin: 2px 0;
   border: 1px solid var(--bb-color-border, #d5dbdb); border-radius: 8px;
   background: var(--bb-color-surface, #fff); color: var(--bb-color-text, #16191f); font: inherit;
 }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9em; color: var(--bb-color-text-muted, #5f6b7a); }
-label input, label select { font-size: 1.05em; color: var(--bb-color-text, #16191f); }
+label input, label select, label textarea { font-size: 1.05em; color: var(--bb-color-text, #16191f); }
+textarea { resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.95em; line-height: 1.5; }
 label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 1em; color: inherit; }
 table { width: 100%; border-collapse: collapse; }
 td, th { padding: 9px 6px; border-bottom: 1px solid var(--bb-color-border, #e5e7eb); text-align: left; vertical-align: top; }

@@ -301,16 +301,32 @@ test('AppSetting: read and update the café status', needsStaff, async () => {
   await settingApi.update(before.open, before.banner);
 });
 
-test('Secret: store a key and only see a masked preview', needsStaff, async () => {
+test('Secret: staff store a key; status never shows any part of it', needsStaff, async () => {
   await secretApi.setPaymentKey('sk_test_1234567890');
   const status = await secretApi.status();
   assert.strictEqual(status.configured, true);
-  assert.ok(status.preview?.startsWith('sk_t') && !status.preview.includes('1234567890'));
-  const signed = await secretApi.signReceipt('hello');
-  assert.match(signed.signature, /^[0-9a-f]{64}$/);
+  assert.ok(!JSON.stringify(status).includes('sk_'), 'status must not contain any part of the key');
 });
 
-test('AppSetting and Secret: only staff may change them (auth.protect with role)', async () => {
+test('Secret: the server signs its own receipt for an order, and anyone can verify it', async () => {
+  const order = await dbApi.placeOrder('Receipt test', [{ item: 'Latte', qty: 2 }]);
+  const signed = await secretApi.signReceipt(order.orderId);
+  assert.match(signed.text, new RegExp(`#${order.orderId}`));
+  assert.match(signed.text, /Latte x2/);
+  assert.match(signed.signature, /^[0-9a-f]{64}$/);
+
+  const visitor = createTestClient(app); // verifying needs no sign-in
+  assert.deepStrictEqual(await visitor.secretApi.verifyReceipt(signed.text, signed.signature), { valid: true });
+  const forged = signed.text.replace('Latte x2', 'Latte x1');
+  assert.deepStrictEqual(await visitor.secretApi.verifyReceipt(forged, signed.signature), { valid: false });
+  assert.deepStrictEqual(await visitor.secretApi.verifyReceipt(signed.text, 'abc'), { valid: false });
+
+  // Signing needs a session, and only orders that exist can be signed.
+  await assert.rejects(() => visitor.secretApi.signReceipt(order.orderId), (e: unknown) => isBlocksError(e, 'NotAuthenticatedException'));
+  await assert.rejects(() => secretApi.signReceipt('no-such-order'), (e: unknown) => isBlocksError(e, 'OrderNotFound'));
+});
+
+test('AppSetting and Secret: only staff may change them (auth.protect, role / requireRole)', async () => {
   const notAuthenticated = (e: unknown) => isBlocksError(e, 'NotAuthenticatedException');
   const notAuthorized = (e: unknown) => isBlocksError(e, 'NotAuthorizedException');
 

@@ -21,7 +21,7 @@
 | 1 開店準備 | `KVStore` | メニュー（カテゴリ別クエリ、楽観的ロックの「いいね」） | DynamoDB |
 | 1 開店準備 | `Auth` | 会員登録とサインイン、`requireAuth`（401）、`requireRole`（403） | Cognito |
 | 1 開店準備 | `AppSetting` | 営業中／準備中の表示とバナー | SSM Parameter Store |
-| 1 開店準備 | `Secret` | 決済キー（マスク表示）とレシート署名キー | Secrets Manager |
+| 1 開店準備 | `Secret` | 決済キー（値は返さない）と、サーバーが作るレシートの署名・検証 | Secrets Manager |
 | 2 営業開始 | `Database` | 注文（トランザクション、JOIN、GROUP BY、SQL マイグレーション） | Aurora DSQL |
 | 2 営業開始 | `Realtime` | ライブ注文ボード（複数タブに即時配信、直近の履歴は KVStore） | API Gateway WebSocket |
 | 2 営業開始 | `AsyncJob` | ドリンクのバックグラウンド抽出（リトライ、ステータス追跡） | SQS + Lambda |
@@ -55,9 +55,9 @@ npm run dev
 ### テスト
 
 ```bash
-npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（26 件）
+npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（27 件）
 npm run test:ui:install  # 画面のテストに使う Chromium をダウンロード（初回だけ。約 130 MB）
-npm run test:ui          # 画面のテスト: Playwright でブラウザを操作する（24 件）
+npm run test:ui          # 画面のテスト: Playwright でブラウザを操作する（25 件）
 npm test                 # 上の 2 つを続けて実行
 npm run typecheck
 ```
