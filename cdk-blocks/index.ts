@@ -145,6 +145,19 @@ async function bump(name: string, by = 1) {
   throw new ApiError('Counter is busy, try again', 409, { name: 'CounterBusy', retriable: true });
 }
 
+/**
+ * Runs a follow-up step after the real work is saved: a failure is logged, not thrown.
+ * Use it where failing the whole call would be worse than missing the step — for example
+ * an order that is already committed: an error would make the customer order again.
+ */
+async function bestEffort(step: string, context: Record<string, unknown>, fn: () => Promise<unknown>) {
+  try {
+    await fn();
+  } catch (e: unknown) {
+    log.warn(`Skipped after a failure: ${step}`, { ...context, error: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
+  }
+}
+
 // ═════════════════════════════════════════════════════════════════════════════
 // Auth — customers sign up with email + password; staff are a Cognito group
 // ═════════════════════════════════════════════════════════════════════════════
@@ -393,10 +406,14 @@ async function placeOrder(customer: string, lines: { item: string; qty: number }
     { retryOnConflict: true },
   );
   const total = priced.reduce((sum, p) => sum + p.qty * p.unitPrice, 0);
-  metrics.emit('OrdersPlaced', 1, { unit: 'Count' });
-  await bump('OrdersPlaced');
   log.info('Order placed', { orderId, total });
-  await announce('order', `#${orderId} ${customer}: ${priced.map((p) => `${p.item}×${p.qty}`).join(', ')}`);
+  // The order is committed. The steps below are best-effort, like Realtime delivery itself:
+  // if one fails, the customer still gets the order back and does not place it twice.
+  metrics.emit('OrdersPlaced', 1, { unit: 'Count' });
+  await bestEffort('count the order', { orderId }, () => bump('OrdersPlaced'));
+  await bestEffort('announce the order', { orderId }, () =>
+    announce('order', `#${orderId} ${customer}: ${priced.map((p) => `${p.item}×${p.qty}`).join(', ')}`),
+  );
   return { orderId, total, lines: priced };
 }
 
@@ -503,8 +520,12 @@ const brewJob = new AsyncJob(scope, 'brew', {
     if (payload.burn) throw new Error(`Failed on purpose: ${payload.drink}`); // retried, then marked failed
     metrics.emit('CupsServed', 1, { unit: 'Count' });
     metrics.emit('BrewTime', Date.now() - started, { unit: 'Milliseconds' });
-    await bump('CupsServed');
-    await announce('brew', `${payload.drink} is ready! (job ${ctx.jobId.slice(0, 8)})`);
+    // The drink is done. A failure below must not fail the job: SQS would deliver it again
+    // and the drink would be brewed (and counted) twice.
+    await bestEffort('count the cup', { jobId: ctx.jobId }, () => bump('CupsServed'));
+    await bestEffort('announce the drink', { jobId: ctx.jobId }, () =>
+      announce('brew', `${payload.drink} is ready! (job ${ctx.jobId.slice(0, 8)})`),
+    );
   },
 });
 
