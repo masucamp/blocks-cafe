@@ -159,6 +159,19 @@ test('Auth: requireRole — 403 until the user joins "staff"', async () => {
 
 // ─── KVStore ──────────────────────────────────────────────────────────────────
 
+// The main test user joined "staff" in the requireRole test; becomeStaff works only locally.
+const needsStaff = { skip: testUrl && 'needs a staff user, and becomeStaff is local only' };
+
+/** A second signed-in user who is not in "staff". */
+async function signedInCustomer() {
+  const customer = createTestClient(app);
+  const email = `customer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}@example.com`;
+  await customer.authApi.setAuthState({ action: 'signUp', username: email, password });
+  await customer.authApi.setAuthState({ action: 'confirmSignUp', username: email, code: await getLastAuthCode(email) });
+  await customer.authApi.setAuthState({ action: 'autoSignIn', username: email });
+  return customer;
+}
+
 test('KVStore: menu is seeded and queryable by category', async () => {
   const all = await kvApi.listMenu();
   assert.ok(all.length >= 6);
@@ -166,7 +179,7 @@ test('KVStore: menu is seeded and queryable by category', async () => {
   assert.ok(coffee.every((m) => m.category === 'coffee'));
 });
 
-test('KVStore: add, like (conditional write) and delete', async () => {
+test('KVStore: staff add, like (conditional write) and delete', needsStaff, async () => {
   const item = await kvApi.addItem('tea', 'Earl Grey', 'tea', 400);
   const liked = await kvApi.like('tea', item.itemId);
   assert.strictEqual(liked.likes, 1);
@@ -174,7 +187,7 @@ test('KVStore: add, like (conditional write) and delete', async () => {
   assert.ok(!(await kvApi.listMenu('tea')).some((m) => m.itemId === item.itemId));
 });
 
-test('KVStore: concurrent likes all land (a lost conditional write is read again and retried)', async () => {
+test('KVStore: concurrent likes all land (a lost conditional write is read again and retried)', needsStaff, async () => {
   const item = await kvApi.addItem('tea', 'Assam', 'tea', 420);
   try {
     const results = await Promise.all(Array.from({ length: 5 }, () => kvApi.like('tea', item.itemId)));
@@ -186,11 +199,28 @@ test('KVStore: concurrent likes all land (a lost conditional write is read again
   }
 });
 
+test('KVStore: anyone can read and like; only staff can add or delete (auth.protect with role)', async () => {
+  const notAuthenticated = (e: unknown) => isBlocksError(e, 'NotAuthenticatedException');
+  const notAuthorized = (e: unknown) => isBlocksError(e, 'NotAuthorizedException');
+  const visitor = createTestClient(app);
+  const latte = (await visitor.kvApi.listMenu('coffee')).find((m) => m.itemId === 'latte');
+  assert.ok(latte, 'expected the seeded latte');
+  const liked = await visitor.kvApi.like('coffee', 'latte');
+  assert.ok(liked.likes > latte.likes);
+  await assert.rejects(() => visitor.kvApi.addItem('tea', 'Visitor Tea', 'tea', 100), notAuthenticated);
+  await assert.rejects(() => visitor.kvApi.deleteItem('coffee', 'latte'), notAuthenticated);
+
+  const customer = await signedInCustomer();
+  await assert.rejects(() => customer.kvApi.addItem('tea', 'Customer Tea', 'tea', 100), notAuthorized);
+  await assert.rejects(() => customer.kvApi.deleteItem('coffee', 'latte'), notAuthorized);
+  assert.ok((await visitor.kvApi.listMenu('coffee')).some((m) => m.itemId === 'latte'), 'the latte must still be there');
+});
+
 test('KVStore: liking a missing item is a 404, not a conflict', async () => {
   await assert.rejects(() => kvApi.like('tea', 'no-such-item'), (e: unknown) => isBlocksError(e, 'MenuItemNotFound'));
 });
 
-test('KVStore: the schema rejects invalid input', async () => {
+test('KVStore: the schema rejects invalid input', needsStaff, async () => {
   const invalid = (e: unknown) => isBlocksError(e, 'InvalidInput');
   await assert.rejects(() => kvApi.addItem('tea', '', 'tea', -1), invalid);
   // icon must be one of the names the schema allows
@@ -291,9 +321,6 @@ test('EmailClient: sends a receipt to the signed-in user and rate-limits', async
 
 // ─── AppSetting / Secret ──────────────────────────────────────────────────────
 
-// The main test user joined "staff" in the requireRole test; becomeStaff works only locally.
-const needsStaff = { skip: testUrl && 'needs a staff user, and becomeStaff is local only' };
-
 test('AppSetting: read and update the café status', needsStaff, async () => {
   const before = await settingApi.get();
   const after = await settingApi.update(!before.open, 'Test banner');
@@ -339,11 +366,7 @@ test('AppSetting and Secret: only staff may change them (auth.protect, role / re
   assert.strictEqual(await visitor.authDemoApi.isStaff(), false);
 
   // Signed in, but not in "staff": 403.
-  const customer = createTestClient(app);
-  const email = `customer-${Date.now().toString(36)}@example.com`;
-  await customer.authApi.setAuthState({ action: 'signUp', username: email, password });
-  await customer.authApi.setAuthState({ action: 'confirmSignUp', username: email, code: await getLastAuthCode(email) });
-  await customer.authApi.setAuthState({ action: 'autoSignIn', username: email });
+  const customer = await signedInCustomer();
   await assert.rejects(() => customer.settingApi.update(false, 'Closed by a customer'), notAuthorized);
   await assert.rejects(() => customer.secretApi.setPaymentKey('sk_customer_123456'), notAuthorized);
   assert.strictEqual(await customer.authDemoApi.isStaff(), false);

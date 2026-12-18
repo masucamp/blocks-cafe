@@ -158,6 +158,15 @@ export function RequireUser({ children }: { children: ReactNode }) {
 }
 
 /**
+ * Whether the signed-in user is in the "staff" group (undefined while loading).
+ * Groups can change during the session (becomeStaff), so it asks the server, not the cached user.
+ */
+export function useIsStaff(): boolean | undefined {
+  const user = useUser();
+  return useLoad(() => (user ? authDemoApi.isStaff() : Promise.resolve(false)), [user]).data;
+}
+
+/**
  * Shows its children to members of the "staff" group. A signed-out visitor sees the sign-in
  * form; a signed-in user outside the group sees why, with a link to the Auth page.
  * The backend enforces the same rule (auth.protect with role 'staff'); this only explains it.
@@ -165,11 +174,10 @@ export function RequireUser({ children }: { children: ReactNode }) {
 export function RequireStaff({ children }: { children: ReactNode }) {
   const user = useUser();
   const { t } = useI18n();
-  // Groups can change during the session (becomeStaff), so ask the server, not the cached user.
-  const staff = useLoad(() => (user ? authDemoApi.isStaff() : Promise.resolve(false)), [user]);
+  const staff = useIsStaff();
   if (!user) return <RequireUser>{children}</RequireUser>;
-  if (staff.data === undefined) return null;
-  if (staff.data) return <>{children}</>;
+  if (staff === undefined) return null;
+  if (staff) return <>{children}</>;
   return (
     <div className="notice" data-testid="staff-required">
       <p><Info size={16} aria-hidden /> {t('common.staffRequired')}</p>

@@ -361,7 +361,7 @@ export const ko: Messages = {
   'link.coreRoutes': '/cafe/health는 AppSetting의 영업 상태를, /cafe/menu.txt는 KVStore의 메뉴를 반환합니다.',
   'link.kvPrice': 'Database의 주문은 가격을 이 메뉴에서 가져옵니다. 브라우저가 보낸 가격은 사용하지 않습니다.',
   'link.kvAgent': 'AI 바리스타(Agent)는 이 메뉴를 읽고 답합니다.',
-  'link.authNeeded': '영수증 발송, 사진 업로드, AI 바리스타에는 로그인이 필요합니다. 설정이나 결제 키를 저장하려면 staff 그룹에도 참여해야 합니다. 이 페이지의 버튼으로 참여할 수 있습니다(로컬 데모 전용). 여기에서 계정을 만들어 두면 뒤 페이지에서 사용할 수 있습니다.',
+  'link.authNeeded': '영수증 발송, 사진 업로드, AI 바리스타에는 로그인이 필요합니다. 메뉴를 바꾸거나 설정·결제 키를 저장하려면 staff 그룹에도 참여해야 합니다. 이 페이지의 버튼으로 참여할 수 있습니다(로컬 데모 전용). 여기에서 계정을 만들어 두면 뒤 페이지에서 사용할 수 있습니다.',
   'link.setBanner': '화면 위쪽의 영업 중 팻말과 배너는 이 값을 표시합니다.',
   'link.setHealth': 'Core의 /cafe/health도 이 영업 상태를 반환합니다.',
   'link.secAuth': '키는 Auth로 로그인한 staff 그룹 구성원만 저장할 수 있습니다(requireRole).',

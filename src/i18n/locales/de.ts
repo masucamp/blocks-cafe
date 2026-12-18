@@ -361,7 +361,7 @@ export const de: Messages = {
   'link.coreRoutes': '/cafe/health liefert den Öffnungsstatus aus AppSetting, /cafe/menu.txt die Speisekarte aus KVStore.',
   'link.kvPrice': 'Database-Bestellungen nehmen ihre Preise aus dieser Speisekarte, nie aus dem Browser.',
   'link.kvAgent': 'Der KI-Barista (Agent) liest diese Speisekarte, um zu antworten.',
-  'link.authNeeded': 'Eine Quittung senden, Fotos hochladen und der KI-Barista brauchen eine Anmeldung. Einstellungen oder den Zahlungsschlüssel speichern braucht zusätzlich die Gruppe „staff“: tritt ihr mit dem Button auf dieser Seite bei (nur lokale Demo). Lege hier ein Konto an, dann kannst du es auf den folgenden Seiten nutzen.',
+  'link.authNeeded': 'Eine Quittung senden, Fotos hochladen und der KI-Barista brauchen eine Anmeldung. Die Speisekarte ändern, Einstellungen oder den Zahlungsschlüssel speichern braucht zusätzlich die Gruppe „staff“: tritt ihr mit dem Button auf dieser Seite bei (nur lokale Demo). Lege hier ein Konto an, dann kannst du es auf den folgenden Seiten nutzen.',
   'link.setBanner': 'Das Schild „Geöffnet“ und das Banner oben auf dem Bildschirm zeigen diesen Wert.',
   'link.setHealth': '/cafe/health aus Core liefert diesen Status ebenfalls.',
   'link.secAuth': 'Nur ein mit Auth angemeldetes Mitglied der Gruppe „staff“ kann den Schlüssel speichern (requireRole).',
