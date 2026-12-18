@@ -38,6 +38,7 @@ import {
   FileBucket,
   KnowledgeBase,
   KVStore,
+  KVStoreErrors,
   Logger,
   Metrics,
   RawRoute,
@@ -46,6 +47,7 @@ import {
   Secret,
   Tracer,
   getDeploymentType,
+  isBlocksError,
   sql,
 } from 'aws-cdk-blocks';
 import type { InterruptResponse } from '@aws-cdk-blocks/bb-agent';
@@ -56,6 +58,12 @@ const scope = new Scope('cafe');
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const newId = () => randomUUID().slice(0, 8);
+
+/**
+ * True only when a conditional KVStore write lost to another writer: read again and retry.
+ * Any other error (a schema failure, a network error) is rethrown, not retried.
+ */
+const lostWriteRace = (e: unknown) => isBlocksError(e, KVStoreErrors.ConditionalCheckFailed);
 
 /**
  * API arguments arrive as JSON from any client: their TypeScript types are not checked
@@ -124,14 +132,14 @@ async function remember(line: LogLine) {
 
 async function bump(name: string, by = 1) {
   // KVStore has no atomic increment: read, then write only if nobody changed it.
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     const current = await counters.get(name);
     try {
       if (current === null) await counters.put(name, by, { ifNotExists: true });
       else await counters.put(name, current + by, { ifValueEquals: current });
       return current === null ? by : current + by;
-    } catch {
-      await sleep(20);
+    } catch (e: unknown) {
+      if (!lostWriteRace(e)) throw e;
     }
   }
   throw new ApiError('Counter is busy, try again', 409, { name: 'CounterBusy', retriable: true });
@@ -233,7 +241,11 @@ async function listMenu(category?: Category): Promise<MenuItem[]> {
   if (items.length === 0 && !category) {
     // First run: seed the menu (ifNotExists makes concurrent seeding safe).
     for (const item of SEED_MENU) {
-      await menu.put({ category: item.category, itemId: item.itemId }, item, { ifNotExists: true }).catch(() => {});
+      try {
+        await menu.put({ category: item.category, itemId: item.itemId }, item, { ifNotExists: true });
+      } catch (e: unknown) {
+        if (!lostWriteRace(e)) throw e; // another request seeded this item first
+      }
     }
     return [...SEED_MENU];
   }
@@ -267,15 +279,15 @@ export const kvApi = new ApiNamespace(scope, 'kvApi', () => ({
   /** Conditional write: only succeeds if `version` is unchanged (optimistic locking). */
   async like(category: Category, itemId: string) {
     [category, itemId] = parseArgs(z.tuple([categoryArg, idArg]), [category, itemId]);
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
       const item = await menu.get({ category, itemId });
       if (!item) throw new ApiError('Menu item not found', 404, { name: 'MenuItemNotFound' });
       try {
         const next = { ...item, likes: item.likes + 1, version: item.version + 1 };
         await menu.put({ category, itemId }, next, { ifFieldEquals: { version: item.version } });
         return { likes: next.likes, attempts: attempt + 1 };
-      } catch {
-        await sleep(20); // someone else wrote first — re-read and retry
+      } catch (e: unknown) {
+        if (!lostWriteRace(e)) throw e; // someone else wrote first: read again and retry
       }
     }
     throw new ApiError('Too many concurrent likes', 409, { name: 'LikeConflict', retriable: true });
@@ -313,15 +325,15 @@ const boardHistory = new KVStore(scope, 'board-history', {
 
 async function rememberBoard(message: BoardMessage) {
   // No atomic append: write only if nobody changed the list since we read it.
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 10; attempt++) {
     const current = await boardHistory.get('recent');
     const next = { version: (current?.version ?? 0) + 1, messages: [message, ...(current?.messages ?? [])].slice(0, 20) };
     try {
       if (current === null) await boardHistory.put('recent', next, { ifNotExists: true });
       else await boardHistory.put('recent', next, { ifFieldEquals: { version: current.version } });
       return;
-    } catch {
-      await sleep(20);
+    } catch (e: unknown) {
+      if (!lostWriteRace(e)) throw e;
     }
   }
   log.warn('Board history is busy; message not kept', { kind: message.kind });

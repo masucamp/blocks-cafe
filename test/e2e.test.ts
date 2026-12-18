@@ -171,6 +171,22 @@ test('KVStore: add, like (conditional write) and delete', async () => {
   assert.ok(!(await kvApi.listMenu('tea')).some((m) => m.itemId === item.itemId));
 });
 
+test('KVStore: concurrent likes all land (a lost conditional write is read again and retried)', async () => {
+  const item = await kvApi.addItem('tea', 'Assam', 'tea', 420);
+  try {
+    const results = await Promise.all(Array.from({ length: 5 }, () => kvApi.like('tea', item.itemId)));
+    assert.deepStrictEqual(results.map((r) => r.likes).sort((a, b) => a - b), [1, 2, 3, 4, 5]);
+    const stored = (await kvApi.listMenu('tea')).find((m) => m.itemId === item.itemId);
+    assert.strictEqual(stored?.likes, 5);
+  } finally {
+    await kvApi.deleteItem('tea', item.itemId);
+  }
+});
+
+test('KVStore: liking a missing item is a 404, not a conflict', async () => {
+  await assert.rejects(() => kvApi.like('tea', 'no-such-item'), (e: unknown) => isBlocksError(e, 'MenuItemNotFound'));
+});
+
 test('KVStore: the schema rejects invalid input', async () => {
   const invalid = (e: unknown) => isBlocksError(e, 'InvalidInput');
   await assert.rejects(() => kvApi.addItem('tea', '', 'tea', -1), invalid);
