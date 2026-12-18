@@ -216,6 +216,27 @@ test('KVStore: anyone can read and like; only staff can add or delete (auth.prot
   assert.ok((await visitor.kvApi.listMenu('coffee')).some((m) => m.itemId === 'latte'), 'the latte must still be there');
 });
 
+test('KVStore: a menu staff emptied stays empty; resetMenu brings back the defaults', needsStaff, async () => {
+  for (const item of await kvApi.listMenu()) await kvApi.deleteItem(item.category, item.itemId);
+  try {
+    // Before the fix, the next read seeded the six default items again.
+    assert.deepStrictEqual(await kvApi.listMenu(), []);
+    assert.deepStrictEqual(await createTestClient(app).kvApi.listMenu(), []);
+  } finally {
+    const reset = await kvApi.resetMenu();
+    assert.deepStrictEqual(
+      reset.map((m) => m.itemId).sort(),
+      ['cold-brew', 'croissant', 'espresso', 'latte', 'matcha-cake', 'matcha-latte'],
+    );
+  }
+  assert.ok((await kvApi.listMenu()).every((m) => m.likes === 0));
+  // Resetting is for staff only.
+  const visitor = createTestClient(app);
+  await assert.rejects(() => visitor.kvApi.resetMenu(), (e: unknown) => isBlocksError(e, 'NotAuthenticatedException'));
+  const customer = await signedInCustomer();
+  await assert.rejects(() => customer.kvApi.resetMenu(), (e: unknown) => isBlocksError(e, 'NotAuthorizedException'));
+});
+
 test('KVStore: liking a missing item is a 404, not a conflict', async () => {
   await assert.rejects(() => kvApi.like('tea', 'no-such-item'), (e: unknown) => isBlocksError(e, 'MenuItemNotFound'));
 });

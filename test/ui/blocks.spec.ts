@@ -84,6 +84,32 @@ test.describe('KVStore', () => {
   });
 });
 
+test.describe('KVStore reset', () => {
+  test('staff reset the menu to the six defaults after a confirmation', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'en', '');
+    await signUpAsStaff(page);
+    await page.goto('/#/kvstore');
+    await expect(page.locator('.menu-item').first()).toBeVisible();
+
+    // Cancelling the confirmation changes nothing.
+    page.once('dialog', (d) => d.dismiss());
+    await page.getByRole('button', { name: 'Reset the menu' }).click();
+
+    page.once('dialog', (d) => d.accept());
+    await page.getByRole('button', { name: 'Reset the menu' }).click();
+    await expect(page.locator('.menu-item')).toHaveCount(6);
+    await expect(page.locator('.menu-item', { hasText: /^\s*Latte/ }).getByRole('button', { name: 'Like' })).toHaveText('0');
+    expect(errors).toEqual([]);
+  });
+
+  test('a visitor does not see the reset button', async ({ page }) => {
+    await openIn(page, 'en', 'kvstore');
+    await expect(page.locator('.menu-item').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reset the menu' })).toHaveCount(0);
+  });
+});
+
 test.describe('AsyncJob', () => {
   test('a normal job completes; a job set to fail is retried and ends as failed', async ({ page }) => {
     test.setTimeout(90_000);

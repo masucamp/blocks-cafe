@@ -55,9 +55,9 @@ Open <http://localhost:3000>.
 ### Tests
 
 ```bash
-npm run test:e2e         # API tests: call every block through the typed client (35)
+npm run test:e2e         # API tests: call every block through the typed client (36)
 npm run test:ui:install  # download Chromium for the UI tests (first time only, about 130 MB)
-npm run test:ui          # UI tests: drive the app in a browser with Playwright (26)
+npm run test:ui          # UI tests: drive the app in a browser with Playwright (28)
 npm test                 # both of the above
 npm run typecheck
 ```
@@ -66,7 +66,7 @@ The UI tests check that every page opens without errors in Japanese and English,
 
 ### Reset local data
 
-Local data (users, menu, orders, photos, …) lives in `.cdk-blocks/local/data/`. Stop the server with `npm run dev:stop`, then delete that folder.
+Local data (users, menu, orders, photos, …) lives in `.cdk-blocks/local/data/`. Stop the server with `npm run dev:stop`, then delete that folder. To put back only the six default menu items, open the KVStore page as a user in the `staff` group and press "Reset the menu".
 
 ## Project layout
 

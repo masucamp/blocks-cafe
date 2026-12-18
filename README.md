@@ -55,9 +55,9 @@ npm run dev
 ### テスト
 
 ```bash
-npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（35 件）
+npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（36 件）
 npm run test:ui:install  # 画面のテストに使う Chromium をダウンロード（初回だけ。約 130 MB）
-npm run test:ui          # 画面のテスト: Playwright でブラウザを操作する（26 件）
+npm run test:ui          # 画面のテスト: Playwright でブラウザを操作する（28 件）
 npm test                 # 上の 2 つを続けて実行
 npm run typecheck
 ```
@@ -66,7 +66,7 @@ npm run typecheck
 
 ### ローカルデータのリセット
 
-ローカルのデータ（ユーザー、メニュー、注文、写真など）は `.cdk-blocks/local/data/` に保存されます。`npm run dev:stop` で開発サーバーを止めてから、このフォルダを削除するとリセットできます。
+ローカルのデータ（ユーザー、メニュー、注文、写真など）は `.cdk-blocks/local/data/` に保存されます。`npm run dev:stop` で開発サーバーを止めてから、このフォルダを削除するとリセットできます。メニューだけを初期の 6 品に戻すときは、`staff` グループのユーザーで KVStore のページを開き、「メニューを初期状態に戻す」を押してください。
 
 ## ディレクトリ構成
 
