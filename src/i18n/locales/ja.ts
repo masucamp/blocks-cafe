@@ -361,7 +361,7 @@ export const ja: Messages = {
   'link.coreRoutes': '/cafe/health は AppSetting の営業状態を、/cafe/menu.txt は KVStore のメニューを返します。',
   'link.kvPrice': 'Database の注文は、値段をこのメニューから取ります。ブラウザから送られた値段は使いません。',
   'link.kvAgent': 'AI バリスタ（Agent）は、このメニューを読んで答えます。',
-  'link.authNeeded': 'レシートの送信、写真のアップロード、AI バリスタには、サインインが必要です。設定や決済キーの保存には、さらに staff グループへの参加が必要です。このページのボタンで参加できます（ローカル専用）。ここでアカウントを作っておくと、このあとのページで使えます。',
+  'link.authNeeded': 'レシートの送信、写真のアップロード、AI バリスタには、サインインが必要です。メニューの変更や、設定・決済キーの保存には、さらに staff グループへの参加が必要です。このページのボタンで参加できます（ローカル専用）。ここでアカウントを作っておくと、このあとのページで使えます。',
   'link.setBanner': '画面上部の「営業中」の札とバナーは、この値を表示しています。',
   'link.setHealth': 'Core の /cafe/health も、この営業状態を返します。',
   'link.secAuth': 'キーを保存できるのは、Auth でサインインした staff グループのメンバーだけです（requireRole）。',

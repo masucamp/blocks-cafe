@@ -361,7 +361,7 @@ export const es: Messages = {
   'link.coreRoutes': '/cafe/health devuelve el estado de AppSetting y /cafe/menu.txt devuelve el menú de KVStore.',
   'link.kvPrice': 'Los pedidos de Database toman los precios de este menú, nunca del navegador.',
   'link.kvAgent': 'El barista de IA (Agent) lee este menú para responder.',
-  'link.authNeeded': 'Enviar un recibo, subir fotos y el barista de IA requieren iniciar sesión. Guardar la configuración o la clave de pago requiere además el grupo "staff": únete con el botón de esta página (solo demo local). Crea una cuenta aquí y podrás usarla en las páginas siguientes.',
+  'link.authNeeded': 'Enviar un recibo, subir fotos y el barista de IA requieren iniciar sesión. Cambiar el menú o guardar la configuración o la clave de pago requiere además el grupo "staff": únete con el botón de esta página (solo demo local). Crea una cuenta aquí y podrás usarla en las páginas siguientes.',
   'link.setBanner': 'El cartel de abierto y el aviso de la parte superior muestran este valor.',
   'link.setHealth': '/cafe/health de Core también devuelve este estado.',
   'link.secAuth': 'Solo un miembro del grupo "staff" con sesión iniciada en Auth puede guardar la clave (requireRole).',

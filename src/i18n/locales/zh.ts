@@ -361,7 +361,7 @@ export const zh: Messages = {
   'link.coreRoutes': '/cafe/health 返回 AppSetting 中的营业状态，/cafe/menu.txt 返回 KVStore 中的菜单。',
   'link.kvPrice': 'Database 的订单从这份菜单取价格，不使用浏览器发来的价格。',
   'link.kvAgent': 'AI 咖啡师（Agent）会读取这份菜单来回答。',
-  'link.authNeeded': '发送收据、上传照片以及使用 AI 咖啡师都需要登录。保存设置或支付密钥还需要加入 staff 组，可以用本页的按钮加入（仅限本地演示）。在这里创建账号后，后面的页面就能使用。',
+  'link.authNeeded': '发送收据、上传照片以及使用 AI 咖啡师都需要登录。修改菜单、保存设置或支付密钥还需要加入 staff 组，可以用本页的按钮加入（仅限本地演示）。在这里创建账号后，后面的页面就能使用。',
   'link.setBanner': '页面顶部的「营业中」牌子和横幅显示的就是这个值。',
   'link.setHealth': 'Core 的 /cafe/health 也会返回这个营业状态。',
   'link.secAuth': '只有通过 Auth 登录且属于 staff 组的成员才能保存密钥（requireRole）。',

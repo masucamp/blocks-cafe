@@ -49,3 +49,12 @@ export async function signUp(page: Page): Promise<string> {
   await expect(page.getByText(email).first()).toBeVisible();
   return email;
 }
+
+/** Signs up a new user and joins the "staff" group with the local-only button on the Auth page. */
+export async function signUpAsStaff(page: Page): Promise<string> {
+  await page.goto('/#/auth');
+  const email = await signUp(page);
+  await page.getByRole('button', { name: /^Join the "staff" group|「staff」グループに参加/ }).click();
+  await expect(page.getByLabel('OK')).toBeVisible();
+  return email;
+}

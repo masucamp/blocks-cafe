@@ -133,7 +133,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         const [a, b] = [lum(over(parse(getComputedStyle(el).color), bg)), lum(bg)].sort((x, y) => y - x);
         return { selector, ratio: Math.round(((a + 0.05) / (b + 0.05)) * 100) / 100 };
       };
-      return ['body', '.block-head p', '.facts dt', '.menu-item .small', 'button.primary', '.chip.active', '.nav-item.active', '.story-step', '.problem', '.block-link', '.topbar .brand', '.topbar .env-badge', '[data-testid=account-menu-signin]', '.card pre, .code pre'].map(check);
+      return ['body', '.block-head p', '.facts dt', '.menu-item .small', 'button.primary, .button.primary', '.chip.active', '.nav-item.active', '.story-step', '.problem', '.block-link', '.topbar .brand', '.topbar .env-badge', '[data-testid=account-menu-signin]', '.card pre, .code pre'].map(check);
     });
     for (const { selector, ratio } of pairs) expect(ratio, `contrast of ${selector}`).toBeGreaterThanOrEqual(4.5);
     await context.close();

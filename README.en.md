@@ -47,7 +47,7 @@ npm run dev
 
 Open <http://localhost:3000>.
 
-- **Signing in**: some demos (FileBucket, Agent, EmailClient, …) need a user. Changing AppSetting and Secret is also limited to the `staff` group; locally, join it with the button on the Auth page. Use "Create Account" with any email (e.g. `you@example.com`) and a password. No email is sent locally — **the 6-digit code is printed in the `npm run dev` terminal** (`[auth] signUp code for ...`).
+- **Signing in**: some demos (FileBucket, Agent, EmailClient, …) need a user. Changing the KVStore menu, AppSetting and Secret is also limited to the `staff` group; locally, join it with the button on the Auth page. Use "Create Account" with any email (e.g. `you@example.com`) and a password. No email is sent locally — **the 6-digit code is printed in the `npm run dev` terminal** (`[auth] signUp code for ...`).
 - **Agent (AI barista)**: locally a deterministic "canned" model answers (in English) and calls a tool when your message contains `menu`, `faq` or `order`. Use the suggestion buttons.
 - **CronJob**: the first `rate(1 minute)` run happens about 60 s after start. "Run now" works too.
 - **Realtime**: open the order board in two tabs; orders and announcements appear in both.
@@ -55,9 +55,9 @@ Open <http://localhost:3000>.
 ### Tests
 
 ```bash
-npm run test:e2e         # API tests: call every block through the typed client (27)
+npm run test:e2e         # API tests: call every block through the typed client (28)
 npm run test:ui:install  # download Chromium for the UI tests (first time only, about 130 MB)
-npm run test:ui          # UI tests: drive the app in a browser with Playwright (25)
+npm run test:ui          # UI tests: drive the app in a browser with Playwright (26)
 npm test                 # both of the above
 npm run typecheck
 ```

@@ -288,46 +288,57 @@ async function findMenuItem(name: string): Promise<MenuItem | null> {
   return all.find((m) => m.name.toLowerCase() === needle || m.itemId === needle) ?? null;
 }
 
-export const kvApi = new ApiNamespace(scope, 'kvApi', () => ({
-  /** query() by partition key — one query per category. */
-  async listMenu(category?: Category) {
-    [category] = parseArgs(z.tuple([categoryArg.optional()]), [category]);
-    return listMenu(category);
+// Anyone may read the menu and like an item (the like is the conditional-write demo);
+// changing the menu is for the "staff" group (auth.protect with role, as in settingApi).
+export const kvApi = auth.protect(
+  scope,
+  'kvApi',
+  {
+    public: () => ({
+      /** query() by partition key — one query per category. */
+      async listMenu(category?: Category) {
+        [category] = parseArgs(z.tuple([categoryArg.optional()]), [category]);
+        return listMenu(category);
+      },
+      /** Conditional write: only succeeds if `version` is unchanged (optimistic locking). */
+      async like(category: Category, itemId: string) {
+        [category, itemId] = parseArgs(z.tuple([categoryArg, idArg]), [category, itemId]);
+        for (let attempt = 0; attempt < 10; attempt++) {
+          const item = await menu.get({ category, itemId });
+          if (!item) throw new ApiError('Menu item not found', 404, { name: 'MenuItemNotFound' });
+          try {
+            const next = { ...item, likes: item.likes + 1, version: item.version + 1 };
+            await menu.put({ category, itemId }, next, { ifFieldEquals: { version: item.version } });
+            return { likes: next.likes, attempts: attempt + 1 };
+          } catch (e: unknown) {
+            if (!lostWriteRace(e)) throw e; // someone else wrote first: read again and retry
+          }
+        }
+        throw new ApiError('Too many concurrent likes', 409, { name: 'LikeConflict', retriable: true });
+      },
+    }),
+    methods: () => ({
+      /** put() with a schema: the block checks the whole item again before it writes. */
+      async addItem(category: Category, name: string, icon: MenuIcon, price: number) {
+        [category, name, icon, price] = parseArgs(
+          z.tuple([categoryArg, menuItemSchema.shape.name, menuItemSchema.shape.icon, menuItemSchema.shape.price]),
+          [category, name, icon, price],
+        );
+        const itemId = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 20)}-${newId()}`;
+        const item: MenuItem = { category, itemId, name, icon, price, likes: 0, version: 1 };
+        await menu.put({ category, itemId }, item, { ifNotExists: true });
+        log.info('Menu item added', { category, itemId });
+        return item;
+      },
+      async deleteItem(category: Category, itemId: string) {
+        [category, itemId] = parseArgs(z.tuple([categoryArg, idArg]), [category, itemId]);
+        await menu.delete({ category, itemId });
+        return { ok: true };
+      },
+    }),
   },
-  /** put() with a schema: the block checks the whole item again before it writes. */
-  async addItem(category: Category, name: string, icon: MenuIcon, price: number) {
-    [category, name, icon, price] = parseArgs(
-      z.tuple([categoryArg, menuItemSchema.shape.name, menuItemSchema.shape.icon, menuItemSchema.shape.price]),
-      [category, name, icon, price],
-    );
-    const itemId = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 20)}-${newId()}`;
-    const item: MenuItem = { category, itemId, name, icon, price, likes: 0, version: 1 };
-    await menu.put({ category, itemId }, item, { ifNotExists: true });
-    log.info('Menu item added', { category, itemId });
-    return item;
-  },
-  /** Conditional write: only succeeds if `version` is unchanged (optimistic locking). */
-  async like(category: Category, itemId: string) {
-    [category, itemId] = parseArgs(z.tuple([categoryArg, idArg]), [category, itemId]);
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const item = await menu.get({ category, itemId });
-      if (!item) throw new ApiError('Menu item not found', 404, { name: 'MenuItemNotFound' });
-      try {
-        const next = { ...item, likes: item.likes + 1, version: item.version + 1 };
-        await menu.put({ category, itemId }, next, { ifFieldEquals: { version: item.version } });
-        return { likes: next.likes, attempts: attempt + 1 };
-      } catch (e: unknown) {
-        if (!lostWriteRace(e)) throw e; // someone else wrote first: read again and retry
-      }
-    }
-    throw new ApiError('Too many concurrent likes', 409, { name: 'LikeConflict', retriable: true });
-  },
-  async deleteItem(category: Category, itemId: string) {
-    [category, itemId] = parseArgs(z.tuple([categoryArg, idArg]), [category, itemId]);
-    await menu.delete({ category, itemId });
-    return { ok: true };
-  },
-}));
+  { role: 'staff' },
+);
 
 // ═════════════════════════════════════════════════════════════════════════════
 // Realtime — the live order board (API Gateway WebSocket on AWS)

@@ -3,7 +3,7 @@
  * afterwards, and that messages follow a language switch.
  */
 import { expect, test } from '@playwright/test';
-import { openIn, signUp, switchLanguage, trackErrors } from './helpers';
+import { openIn, signUp, signUpAsStaff, switchLanguage, trackErrors } from './helpers';
 
 test.describe('Database', () => {
   test('ordering needs at least one item, then shows the total and the result', async ({ page }) => {
@@ -42,9 +42,23 @@ test.describe('Database', () => {
 });
 
 test.describe('KVStore', () => {
-  test('add an item with an icon, like it (message follows the language) and delete it', async ({ page }) => {
+  test('a visitor can like but not change the menu', async ({ page }) => {
     const errors = trackErrors(page);
     await openIn(page, 'en', 'kvstore');
+    const latte = page.locator('.menu-item', { hasText: /^\s*Latte/ });
+    await expect(latte).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add to menu' })).toHaveCount(0);
+    await latte.getByRole('button', { name: 'Like' }).click();
+    await expect(page.getByText(/Liked after \d+ attempt\(s\)/)).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test('staff add an item with an icon, like it (message follows the language) and delete it', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'en', '');
+    await signUpAsStaff(page);
+    await page.goto('/#/kvstore');
     const name = `UI Tea ${Date.now().toString(36)}`;
 
     await page.getByRole('combobox', { name: 'Category' }).selectOption('tea');

@@ -359,7 +359,7 @@ export const en = {
   'link.coreRoutes': '/cafe/health returns the open status from AppSetting, and /cafe/menu.txt returns the KVStore menu.',
   'link.kvPrice': 'Database orders take their prices from this menu, never from the browser.',
   'link.kvAgent': 'The AI barista (Agent) reads this menu to answer.',
-  'link.authNeeded': 'Sending a receipt, uploading photos and the AI barista need a signed-in user. Saving settings or the payment key also needs the "staff" group: join it here with the button below (local demo only). Create an account here and you can use it on the following pages.',
+  'link.authNeeded': 'Sending a receipt, uploading photos and the AI barista need a signed-in user. Changing the menu, saving settings or the payment key also needs the "staff" group: join it here with the button below (local demo only). Create an account here and you can use it on the following pages.',
   'link.setBanner': 'The Open sign and banner at the top of the screen show this value.',
   'link.setHealth': 'Core\'s /cafe/health returns this status too.',
   'link.secAuth': 'Saving the key needs a signed-in member of the "staff" group (Auth, requireRole).',
