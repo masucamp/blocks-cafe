@@ -92,9 +92,10 @@ export const computeApi = new ApiNamespace(scope, 'computeApi', () => ({
   {
     id: 'asyncjob', className: 'AsyncJob', icon: Hourglass, aws: 'Amazon SQS + AWS Lambda', pkg: '@aws-cdk-blocks/bb-async-job',
     code: `const brewJob = new AsyncJob(scope, 'brew', {
+  schema: z.object({ drink: z.string().min(1).max(40), burn: z.boolean() }),   // submit() validates the payload
   trackStatus: true,
   maxRetries: 2,
-  handler: async (payload: { drink: string; burn: boolean }) => {
+  handler: async (payload) => {
     await sleep(2500);
     if (payload.burn) throw new Error('Failed on purpose');   // retried, then 'failed'
   },
@@ -139,8 +140,11 @@ await faq.retrieve(query, {
   },
   {
     id: 'realtime', className: 'Realtime', icon: RadioTower, aws: 'Amazon API Gateway WebSocket', pkg: '@aws-cdk-blocks/bb-realtime',
-    code: `const realtime = new Realtime(scope, 'live', {
-  namespaces: { board: Realtime.namespace(z.object({ kind: ..., text: z.string(), at: z.number() })) },
+    code: `const boardMessage = z.object({ kind: z.enum(['order', 'brew', 'announce']), text: z.string().max(200), at: z.number() });
+const realtime = new Realtime(scope, 'live', { namespaces: { board: Realtime.namespace(boardMessage) } });
+// the history holds what users type, so it gets the same message schema
+const boardHistory = new KVStore(scope, 'board-history', {
+  schema: z.object({ version: z.number().int(), messages: z.array(boardMessage).max(20) }),
 });
 // server: keep the last 20 in a KVStore for pages opened later, then push to open pages
 await boardHistory.put('recent', next, { ifFieldEquals: { version } });
