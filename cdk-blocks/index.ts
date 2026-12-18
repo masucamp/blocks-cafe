@@ -411,7 +411,8 @@ export const realtimeApi = new ApiNamespace(scope, 'realtimeApi', () => ({
 // ═════════════════════════════════════════════════════════════════════════════
 const ordersDb = new Database(scope, 'orders');
 
-async function placeOrder(customer: string, lines: { item: string; qty: number }[]) {
+/** `userSub` records who placed the order (null for a signed-out guest), so receipts show only their own orders. */
+async function placeOrder(customer: string, lines: { item: string; qty: number }[], userSub: string | null) {
   if (lines.length === 0) throw new ApiError('Order is empty', 400, { name: 'EmptyOrder' });
   // Prices come from the KVStore menu, never from the client.
   const priced: { item: string; qty: number; unitPrice: number }[] = [];
@@ -424,7 +425,7 @@ async function placeOrder(customer: string, lines: { item: string; qty: number }
   // One transaction: the order and all its lines are written together, or not at all.
   await ordersDb.transaction(
     async (tx) => {
-      await tx.execute(sql`INSERT INTO orders (id, customer, created_at) VALUES (${orderId}, ${customer}, ${Date.now()})`);
+      await tx.execute(sql`INSERT INTO orders (id, customer, created_at, user_sub) VALUES (${orderId}, ${customer}, ${Date.now()}, ${userSub})`);
       for (const p of priced) {
         await tx.execute(
           sql`INSERT INTO order_items (id, order_id, item, qty, unit_price) VALUES (${newId()}, ${orderId}, ${p.item}, ${p.qty}, ${p.unitPrice})`,
@@ -445,7 +446,10 @@ async function placeOrder(customer: string, lines: { item: string; qty: number }
   return { orderId, total, lines: priced };
 }
 
-export const dbApi = new ApiNamespace(scope, 'dbApi', () => ({
+type OrderSummary = { id: string; customer: string; createdAt: number; items: string; total: number };
+
+export const dbApi = new ApiNamespace(scope, 'dbApi', (context) => ({
+  /** Anyone can order; a signed-in customer's order is recorded as theirs. */
   async placeOrder(customer: string, lines: { item: string; qty: number }[]) {
     [customer, lines] = parseArgs(
       z.tuple([
@@ -456,15 +460,29 @@ export const dbApi = new ApiNamespace(scope, 'dbApi', () => ({
       [customer, lines],
     );
     const name = customer.trim().slice(0, 30) || 'Guest';
-    return placeOrder(name, lines);
+    const user = await auth.getCurrentUser(context);
+    return placeOrder(name, lines, user?.userSub ?? null);
   },
-  /** JOIN + GROUP BY: each order with its total. */
+  /** JOIN + GROUP BY: each order with its total (everyone's: the café's order list). */
   async recentOrders() {
-    return ordersDb.query<{ id: string; customer: string; createdAt: number; items: string; total: number }>(sql`
+    return ordersDb.query<OrderSummary>(sql`
       SELECT o.id, o.customer, o.created_at::bigint AS "createdAt",
              string_agg(i.item || ' x' || i.qty::text, ', ' ORDER BY i.item) AS items,
              sum(i.qty * i.unit_price)::int AS total
         FROM orders o JOIN order_items i ON i.order_id = o.id
+       GROUP BY o.id, o.customer, o.created_at
+       ORDER BY o.created_at DESC
+       LIMIT 10`);
+  },
+  /** The signed-in customer's own orders, newest first. */
+  async myOrders() {
+    const user = await auth.requireAuth(context);
+    return ordersDb.query<OrderSummary>(sql`
+      SELECT o.id, o.customer, o.created_at::bigint AS "createdAt",
+             string_agg(i.item || ' x' || i.qty::text, ', ' ORDER BY i.item) AS items,
+             sum(i.qty * i.unit_price)::int AS total
+        FROM orders o JOIN order_items i ON i.order_id = o.id
+       WHERE o.user_sub = ${user.userSub}
        GROUP BY o.id, o.customer, o.created_at
        ORDER BY o.created_at DESC
        LIMIT 10`);
@@ -698,7 +716,7 @@ const barista = new Agent(scope, 'barista', {
   // Locally the deterministic "canned" model is used: it calls a tool when the
   // message mentions the tool's name (e.g. "menu", "faq", "order").
   model: { local: { provider: 'canned' } },
-  toolContextSchema: z.object({ lang: z.string(), customer: z.string() }),
+  toolContextSchema: z.object({ lang: z.string(), customer: z.string(), userSub: z.string() }),
   tools: (tool) => ({
     listMenu: tool({
       description: 'List the café menu with prices in yen',
@@ -718,7 +736,7 @@ const barista = new Agent(scope, 'barista', {
       parameters: z.object({ item: z.string(), qty: z.number().int().min(1).max(10).default(1) }),
       needsApproval: true, // the user must approve in the UI before the tool runs
       cannedExamples: { item: 'Latte', qty: 1 },
-      handler: async ({ input, context }) => placeOrder(context.customer, [{ item: input.item, qty: input.qty }]),
+      handler: async ({ input, context }) => placeOrder(context.customer, [{ item: input.item, qty: input.qty }], context.userSub),
     }),
   }),
 });
@@ -749,7 +767,7 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
         conversationId,
         channelId,
         userId: user.userSub,
-        context: { lang, customer: user.attributes.email ?? 'Guest' },
+        context: { lang, customer: user.attributes.email ?? 'Guest', userSub: user.userSub },
       });
     },
     async resume(channelId: string, responses: InterruptResponse[], lang: string, conversationId?: string) {
@@ -762,7 +780,7 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
       await barista.resume(channelId, responses, {
         conversationId,
         userId: user.userSub,
-        context: { lang, customer: user.attributes.email ?? 'Guest' },
+        context: { lang, customer: user.attributes.email ?? 'Guest', userSub: user.userSub },
       });
     },
     async getConversation(conversationId: string) {
@@ -808,12 +826,13 @@ export const emailApi = new ApiNamespace(scope, 'emailApi', (context) => ({
     );
     if (recent.length > 0) throw new ApiError('Please wait 10 seconds', 429, { name: 'TooManyEmails', retriable: true });
 
-    const orders = await ordersDb.query<{ item: string; qty: number; price: number }>(sql`
-      SELECT i.item, i.qty, i.unit_price AS price FROM order_items i
-        JOIN orders o ON o.id = i.order_id ORDER BY o.created_at DESC LIMIT 5`);
-    const lines = orders.map((o) => `${o.item} x${o.qty}  ¥${o.qty * o.price}`);
+    // The receipt of the user's own latest order, never anyone else's.
+    const latest = await ordersDb.queryOne<{ id: string }>(sql`
+      SELECT id FROM orders WHERE user_sub = ${user.userSub} ORDER BY created_at DESC LIMIT 1`);
+    const receipt = latest && (await receiptText(latest.id, user.userSub));
+    if (!receipt) throw new ApiError('You have no orders yet', 404, { name: 'NoOrders' });
     const subject = 'Your Blocks Café receipt';
-    const body = ['Thank you for visiting Blocks Café!', '', ...(lines.length ? lines : ['(no orders yet)'])].join('\n');
+    const body = ['Thank you for visiting Blocks Café!', '', receipt].join('\n');
     const { messageId } = await mailer.send({ to, subject, body, html: `<pre>${body.replace(/</g, '&lt;')}</pre>` });
     await outbox.put({ userSub: user.userSub, sentAt: Date.now() }, { messageId, to, subject });
     return { messageId, to, subject, body };
@@ -869,12 +888,15 @@ const paymentKey = new Secret(scope, 'payment-key', { allowRuntimeWrite: true })
 /** Seeded with a random value; used to sign receipts (HMAC). */
 const receiptSigningKey = new Secret(scope, 'receipt-signing-key', { generate: true });
 
-/** The receipt for one saved order, written by the server: only this text is ever signed. */
-async function receiptText(orderId: string): Promise<string | null> {
+/**
+ * The receipt for one of this user's saved orders, written by the server: only this text is ever signed.
+ * Null when the order does not exist or belongs to someone else, so the two cannot be told apart.
+ */
+async function receiptText(orderId: string, userSub: string): Promise<string | null> {
   const lines = await ordersDb.query<{ customer: string; createdAt: number; item: string; qty: number; unitPrice: number }>(sql`
     SELECT o.customer, o.created_at::bigint AS "createdAt", i.item, i.qty, i.unit_price AS "unitPrice"
       FROM orders o JOIN order_items i ON i.order_id = o.id
-     WHERE o.id = ${orderId}
+     WHERE o.id = ${orderId} AND o.user_sub = ${userSub}
      ORDER BY i.item`);
   if (lines.length === 0) return null;
   const total = lines.reduce((sum, l) => sum + l.qty * l.unitPrice, 0);
@@ -912,11 +934,11 @@ export const secretApi = auth.protect(scope, 'secretApi', {
       return { valid: expected.length === given.length && timingSafeEqual(expected, given) };
     },
   }),
-  methods: (context) => ({
-    /** Signs the server's own receipt for a saved order — never text sent by the caller. */
+  methods: (context, user) => ({
+    /** Signs the server's own receipt for one of the caller's orders — never text sent by the caller. */
     async signReceipt(orderId: string) {
       [orderId] = parseArgs(z.tuple([idArg]), [orderId]);
-      const text = await receiptText(orderId);
+      const text = await receiptText(orderId, user.userSub);
       if (text === null) throw new ApiError('Order not found', 404, { name: 'OrderNotFound' });
       return { text, signature: hmac(await signingKey(), text) };
     },

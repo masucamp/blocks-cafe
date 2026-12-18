@@ -55,7 +55,7 @@ npm run dev
 ### テスト
 
 ```bash
-npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（28 件）
+npm run test:e2e         # API のテスト: すべてのブロックを型付きクライアントから呼び出す（29 件）
 npm run test:ui:install  # 画面のテストに使う Chromium をダウンロード（初回だけ。約 130 MB）
 npm run test:ui          # 画面のテスト: Playwright でブラウザを操作する（26 件）
 npm test                 # 上の 2 つを続けて実行

@@ -312,8 +312,10 @@ test('KnowledgeBase: retrieves FAQ chunks in English and Japanese', async () => 
 // ─── EmailClient ──────────────────────────────────────────────────────────────
 
 test('EmailClient: sends a receipt to the signed-in user and rate-limits', async () => {
+  const order = await dbApi.placeOrder('Mail test', [{ item: 'Croissant', qty: 2 }]);
   const sent = await emailApi.sendReceipt();
   assert.strictEqual(sent.to, username);
+  assert.match(sent.body, new RegExp(`#${order.orderId}`), 'the receipt is for my latest order');
   await assert.rejects(() => emailApi.sendReceipt(), (e: unknown) => isBlocksError(e, 'TooManyEmails'));
   const outbox = await emailApi.myOutbox();
   assert.strictEqual(outbox[0].messageId, sent.messageId);
@@ -351,6 +353,34 @@ test('Secret: the server signs its own receipt for an order, and anyone can veri
   // Signing needs a session, and only orders that exist can be signed.
   await assert.rejects(() => visitor.secretApi.signReceipt(order.orderId), (e: unknown) => isBlocksError(e, 'NotAuthenticatedException'));
   await assert.rejects(() => secretApi.signReceipt('no-such-order'), (e: unknown) => isBlocksError(e, 'OrderNotFound'));
+});
+
+test('Orders belong to the customer who placed them: receipts and signing see only their own', async () => {
+  const notFound = (e: unknown) => isBlocksError(e, 'OrderNotFound');
+  const mine = await dbApi.placeOrder('Mine', [{ item: 'Latte', qty: 3 }]);
+  const other = await signedInCustomer();
+
+  // A new customer has no orders: no receipt to email, nothing to sign.
+  assert.deepStrictEqual(await other.dbApi.myOrders(), []);
+  await assert.rejects(() => other.emailApi.sendReceipt(), (e: unknown) => isBlocksError(e, 'NoOrders'));
+  // Someone else's order looks exactly like one that does not exist.
+  await assert.rejects(() => other.secretApi.signReceipt(mine.orderId), notFound);
+
+  const theirs = await other.dbApi.placeOrder('Theirs', [{ item: 'Espresso', qty: 1 }]);
+  assert.deepStrictEqual((await other.dbApi.myOrders()).map((o) => o.id), [theirs.orderId]);
+  assert.ok(!(await dbApi.myOrders()).some((o) => o.id === theirs.orderId));
+  await assert.rejects(() => secretApi.signReceipt(theirs.orderId), notFound);
+
+  const mail = await other.emailApi.sendReceipt();
+  assert.match(mail.body, new RegExp(`#${theirs.orderId}`));
+  assert.match(mail.body, /Espresso x1/);
+  assert.doesNotMatch(mail.body, new RegExp(`#${mine.orderId}|Latte x3`));
+
+  // A signed-out guest can still order; the order belongs to no one.
+  const guest = createTestClient(app);
+  const guestOrder = await guest.dbApi.placeOrder('Guest', [{ item: 'Latte', qty: 1 }]);
+  await assert.rejects(() => secretApi.signReceipt(guestOrder.orderId), notFound);
+  await assert.rejects(() => guest.dbApi.myOrders(), (e: unknown) => isBlocksError(e, 'NotAuthenticatedException'));
 });
 
 test('AppSetting and Secret: only staff may change them (auth.protect, role / requireRole)', async () => {

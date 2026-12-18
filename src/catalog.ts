@@ -47,11 +47,12 @@ try {
   },
   {
     id: 'database', className: 'Database', icon: Database, aws: 'Amazon Aurora DSQL (PostgreSQL)', pkg: '@aws-cdk-blocks/bb-database',
-    code: `// cdk-blocks/migrations/orders/001_create_orders.sql is applied automatically
+    code: `// cdk-blocks/migrations/orders/*.sql are applied automatically, in name order
+// (003_orders_user_sub.sql: ALTER TABLE orders ADD COLUMN user_sub TEXT)
 const ordersDb = new Database(scope, 'orders');
 
 await ordersDb.transaction(async (tx) => {
-  await tx.execute(sql\`INSERT INTO orders (id, customer, created_at) VALUES (\${id}, \${name}, \${now})\`);
+  await tx.execute(sql\`INSERT INTO orders (id, customer, created_at, user_sub) VALUES (\${id}, \${name}, \${now}, \${userSub})\`);
   await tx.execute(sql\`INSERT INTO order_items ... \`);
 });
 await ordersDb.query(sql\`SELECT item, sum(qty)::int AS cups FROM order_items GROUP BY item\`);`,

@@ -8,7 +8,7 @@ export function SecretPage() {
   const { t } = useI18n();
   const user = useUser();
   const status = useLoad(() => secretApi.status());
-  const orders = useLoad(() => (user ? dbApi.recentOrders() : Promise.resolve([])), [user]);
+  const orders = useLoad(() => (user ? dbApi.myOrders() : Promise.resolve([])), [user]);
   const [value, setValue] = useState('');
   const [orderId, setOrderId] = useState('');
   const [text, setText] = useState('');
