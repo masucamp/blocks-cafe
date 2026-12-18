@@ -71,7 +71,7 @@ test('the header menu is in the current language; signing in closes the dialog, 
   await expect(signIn).toHaveText('サインイン');
   await signIn.click();
   const dialog = page.getByTestId('account-menu-modal');
-  await expect(dialog.getByTestId('authenticator-heading')).toHaveText('サインインまたはアカウントの作成');
+  await expect(dialog.getByTestId('authenticator-heading')).toHaveText('サインイン');
   // Escape closes the dialog, as for any modal dialog.
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);

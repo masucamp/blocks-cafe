@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowRight, CircleCheck, CircleUser, FlaskConical, Info, Link2, List, TriangleAlert, X } from 'lucide-react';
-import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { cloneElement, createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { ApiError } from 'aws-cdk-blocks/client';
-import { Authenticator, authOverrides, submitAuthAction, type AuthUserOf } from 'aws-cdk-blocks/ui';
+import { Authenticator, authOverrides, getAuthStateSnapshot, submitAuthAction, subscribeAuthState, type AuthUserOf } from 'aws-cdk-blocks/ui';
 import { authApi, authDemoApi } from 'cdk-blocks';
 import { LINKS, STORY, blockById, chapterOf, type BlockId } from './catalog';
 import { useI18n, type MessageKey } from './i18n';
@@ -133,34 +133,58 @@ export function Card({ title, children, aside }: { title?: ReactNode; children: 
   );
 }
 
+type SignInView = 'signIn' | 'signUp' | 'reset';
+/** The views of SignInBox, and the Authenticator actions each one hides. */
+const HIDDEN_IN: Record<SignInView, ('signIn' | 'signUp' | 'resetPassword')[]> = {
+  signIn: ['signUp', 'resetPassword'],
+  signUp: ['signIn', 'resetPassword'],
+  reset: ['signIn', 'signUp'],
+};
+
+const subscribeAuth = (onChange: () => void) => subscribeAuthState(authApi, onChange);
+const authSnapshot = () => getAuthStateSnapshot(authApi);
+
 /**
- * Mounts the framework's sign-in / sign-up component (it returns a DOM node), with its copy in the
- * current language: authOverrides relabels the forms without changing the flow (CUSTOMIZING-AUTH-UI.md,
- * Depth 1). The component shows one heading per state, so a hint under the email field says what
- * each of the signed-out forms is for.
+ * Mounts the framework's sign-in / sign-up component (it returns a DOM node), one form at a time
+ * like the Amazon Cognito managed login page: sign in first, with links to create an account or
+ * reset the password. Both are Depth 1 of CUSTOMIZING-AUTH-UI.md: hideActions hides the other
+ * views' forms, and authOverrides puts the copy in the current language. The flow is unchanged:
+ * the code step and the new-password step follow as the state machine sends them.
  */
 export function SignInBox() {
   const ref = useRef<HTMLDivElement>(null);
   const { t } = useI18n(); // t changes with the language, so the form is rebuilt in the new one
+  const [view, setView] = useState<SignInView>('signIn');
+  // The shared auth state (the Auth docs' useSyncExternalStore recipe): the links show only while
+  // signed out, not during the code or new-password steps.
+  const state = useSyncExternalStore(subscribeAuth, authSnapshot, () => null)?.state;
+  const previous = useRef(state);
+  useEffect(() => {
+    // A finished password reset ends signed out: back to the sign-in form, to use the new password.
+    if (previous.current === 'confirmingPasswordReset' && state === 'signedOut') setView('signIn');
+    previous.current = state;
+  }, [state]);
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const email = { label: t('signin.email'), placeholder: t('signin.email') };
-    const emailWithHint = (hint: string) => ({ ...email, hint });
     const password = { label: t('signin.password'), placeholder: t('signin.password') };
     const code = { label: t('signin.code'), placeholder: t('signin.code') };
+    const title = { signIn: t('signin.titleSignIn'), signUp: t('signin.titleSignUp'), reset: t('signin.titleReset') }[view];
     const node = Authenticator(
       authApi,
       authOverrides({
+        hideActions: HIDDEN_IN[view],
         headings: {
-          signedOut: t('signin.signedOut'),
+          signedOut: title,
           confirmingSignUp: t('signin.confirmingSignUp'),
           confirmingPasswordReset: t('signin.confirmingPasswordReset'),
         },
         actions: {
           signIn: { submitLabel: t('signin.signInSubmit'), fields: { username: email, password } },
-          signUp: { submitLabel: t('signin.signUpSubmit'), fields: { username: emailWithHint(t('signin.signUpHint')), password } },
-          resetPassword: { submitLabel: t('signin.resetPasswordSubmit'), fields: { username: emailWithHint(t('signin.resetPasswordHint')) } },
+          signUp: { submitLabel: t('signin.signUpSubmit'), fields: { username: email, password } },
+          resetPassword: { submitLabel: t('signin.resetPasswordSubmit'), fields: { username: email } },
           confirmSignUp: { submitLabel: t('signin.confirmSignUpSubmit'), fields: { username: email, code } },
           resendSignUpCode: { submitLabel: t('signin.resendSignUpCodeSubmit') }, // its email field is hidden (already known)
           confirmResetPassword: {
@@ -176,8 +200,29 @@ export function SignInBox() {
     );
     el.appendChild(node);
     return () => node.remove();
-  }, [t]);
-  return <div ref={ref} />;
+  }, [t, view]);
+
+  const link = (to: SignInView, label: string) => (
+    <button type="button" className="link-button" data-testid={`signin-to-${to}`} onClick={() => setView(to)}>{label}</button>
+  );
+  return (
+    <div className="signin-box">
+      <div ref={ref} />
+      {state === 'signedOut' && (
+        <div className="signin-links">
+          {view === 'signIn' ? (
+            <>
+              <p>{link('reset', t('signin.toReset'))}</p>
+              <hr />
+              <p>{t('signin.newUser')} {link('signUp', t('signin.toSignUp'))}</p>
+            </>
+          ) : (
+            <p>{link('signIn', t('signin.toSignIn'))}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**

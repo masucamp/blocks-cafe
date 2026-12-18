@@ -279,7 +279,8 @@ button .lucide, .button .lucide { vertical-align: -0.2em; }
 .account-user { display: inline-flex; align-items: center; gap: 6px; font-size: 0.95em; }
 .signin-dialog {
   position: relative; padding: 44px 28px 28px; width: min(420px, calc(100vw - 32px));
-  border: 1px solid var(--bb-color-border, #d5dbdb); border-radius: var(--radius); background: var(--bb-color-bg, #fff); color: inherit;
+  border: 1px solid var(--bb-color-border, #d5dbdb); border-radius: var(--radius); background: var(--bb-color-bg, #fff);
+  color: var(--bb-color-text, #16191f); /* not the header's light text: the dialog sits inside it */
 }
 .signin-dialog::backdrop { background: rgba(43, 29, 20, 0.45); }
 .signin-dialog .bb-card { border: 0; box-shadow: none; padding: 0; background: transparent; }
@@ -429,3 +430,21 @@ html, body { overflow-x: clip; }
 /* Chinese and Korean pages put their own Noto Sans first, so shared ideographs take that language's forms. */
 html:root:lang(zh) { --bb-font-family: 'Noto Sans Variable', 'Noto Sans SC Variable', 'Noto Sans JP Variable', 'Noto Sans KR Variable', sans-serif; }
 html:root:lang(ko) { --bb-font-family: 'Noto Sans Variable', 'Noto Sans KR Variable', 'Noto Sans JP Variable', 'Noto Sans SC Variable', sans-serif; }
+
+/* SignInBox: one form at a time, like the Cognito managed login page. Full-width buttons,
+   and the links to the other views below the form. */
+/* The box is the card, so the links sit inside it with the form; the Authenticator's own card
+   frame is dropped. In the dialog the dialog is the card. */
+.signin-box {
+  max-width: 380px; padding: 20px; border: 1px solid var(--bb-color-border, #d5dbdb);
+  border-radius: var(--radius); background: var(--bb-color-surface, #fff);
+}
+.signin-box .bb-card { border: 0; box-shadow: none; padding: 0; background: transparent; }
+.signin-dialog .signin-box { max-width: none; padding: 0; border: 0; background: transparent; }
+.signin-box .bb-authenticator form button[type=submit] { width: 100%; justify-content: center; }
+.signin-links { text-align: center; font-size: 0.92em; }
+.signin-links p { margin: 8px 0; }
+.signin-links hr { border: 0; border-top: 1px solid var(--bb-color-border, #d5dbdb); margin: 12px 0; }
+.link-button { padding: 0; border: 0; background: none; color: var(--cafe-brown); text-decoration: underline; text-underline-offset: 2px; font: inherit; cursor: pointer; }
+.link-button:hover:not(:disabled) { text-decoration-thickness: 2px; }
+.link-button:focus-visible { outline: 2px solid var(--cafe-brown); outline-offset: 2px; border-radius: 2px; }

@@ -85,22 +85,47 @@ test.describe('KVStore', () => {
 });
 
 test.describe('Sign-in form', () => {
-  test('is labelled in the current language and follows a language switch', async ({ page }) => {
+  test('shows one form at a time, switched by the links below it', async ({ page }) => {
     const errors = trackErrors(page);
     await openIn(page, 'ja', 'realtime');
-    const signUp = page.locator('[data-testid=authenticator-action-signUp]');
-    await expect(page.locator('[data-testid=authenticator-heading]')).toHaveText('サインインまたはアカウントの作成');
-    await expect(signUp).toContainText('はじめての方は、このメールアドレスでアカウントを作成します。');
-    await expect(signUp.locator('[data-testid=authenticator-submit]')).toHaveText('アカウントを作成');
-    await expect(page.locator('[data-testid=authenticator-action-signIn]').getByPlaceholder('メールアドレス')).toBeVisible();
-    await expect(page.locator('[data-testid=authenticator-action-resetPassword]')).toContainText('パスワードを忘れた場合は');
+    const heading = page.locator('[data-testid=authenticator-heading]');
+    const form = (name: string) => page.locator(`[data-testid=authenticator-action-${name}]`);
 
+    // First only the sign-in form, as on the Cognito managed login page.
+    await expect(heading).toHaveText('サインイン');
+    await expect(form('signIn').getByPlaceholder('メールアドレス')).toBeVisible();
+    await expect(form('signIn').locator('[data-testid=authenticator-submit]')).toHaveText('サインイン');
+    await expect(form('signUp')).toHaveCount(0);
+    await expect(form('resetPassword')).toHaveCount(0);
+
+    await page.getByTestId('signin-to-signUp').click();
+    await expect(heading).toHaveText('アカウントを作成');
+    await expect(form('signUp').locator('[data-testid=authenticator-submit]')).toHaveText('アカウントを作成');
+    await expect(form('signIn')).toHaveCount(0);
+
+    await page.getByTestId('signin-to-signIn').click();
+    await page.getByTestId('signin-to-reset').click();
+    await expect(heading).toHaveText('パスワードをリセット');
+    await expect(form('resetPassword')).toBeVisible();
+    await expect(form('signIn')).toHaveCount(0);
+
+    // A language switch keeps the view and changes the copy.
     await switchLanguage(page, 'en');
-    await expect(signUp).toContainText('New here? Create an account with this address.');
-    await expect(signUp.locator('[data-testid=authenticator-submit]')).toHaveText('Create account');
-    // Only one form is mounted after the switch.
-    await expect(page.locator('[data-testid=authenticator-action-signIn]')).toHaveCount(1);
+    await expect(heading).toHaveText('Reset your password');
+    await expect(page.getByTestId('signin-to-signIn')).toHaveText('Back to sign in');
+    await expect(form('resetPassword')).toHaveCount(1);
     expect(errors).toEqual([]);
+  });
+
+  test('signing up from the create-account view hides the links during the code step', async ({ page }) => {
+    await openIn(page, 'ja', 'realtime');
+    await page.getByTestId('signin-to-signUp').click();
+    const form = page.locator('[data-testid=authenticator-action-signUp]');
+    await form.locator('input[name=username]').fill(`ui-${Date.now().toString(36)}@example.com`);
+    await form.locator('input[name=password]').fill('TestPass123!');
+    await form.locator('button[type=submit]').click();
+    await expect(page.locator('[data-testid=authenticator-heading]')).toHaveText('メールに届いたコードを入力');
+    await expect(page.locator('.signin-links')).toHaveCount(0);
   });
 });
 
