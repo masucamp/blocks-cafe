@@ -9,7 +9,7 @@ It tells the story of a small café, "Blocks Café", from getting ready to open 
 - **UI in 7 languages**: 日本語 / English / 简体中文 / 한국어 / Español / Français / Deutsch (switch at the top right)
 - Every page shows its problem, what the block does, its job in the café, how it behaves locally, what it becomes on AWS, and the actual code
 - **See how the blocks work together**: an order placed with Database appears on the Realtime order board, in the EmailClient receipt and in the Metrics counts. Each page shows its real connections and links to those pages
-- The sidebar numbers the pages by chapter and ticks the ones you have seen; Continue on the overview picks up at the first page not seen yet
+- The sidebar numbers the pages by chapter and ticks the ones you have seen; Continue on the overview picks up at the first page not seen yet, and Start over removes every tick so Start leads to page 1 again
 
 ## Building Blocks in this app
 
@@ -57,7 +57,7 @@ Open <http://localhost:3000>.
 ```bash
 npm run test:e2e         # API tests: call every block through the typed client (37)
 npm run test:ui:install  # download Chromium for the UI tests (first time only, about 130 MB)
-npm run test:ui          # UI tests: drive the app in a browser with Playwright (31)
+npm run test:ui          # UI tests: drive the app in a browser with Playwright (32)
 npm test                 # both of the above
 npm run typecheck
 ```

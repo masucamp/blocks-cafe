@@ -71,6 +71,37 @@ test('the sidebar ticks the pages seen, and the overview continues from the firs
   await expect(page.locator('.sidebar .nav-seen')).toHaveCount(6);
 });
 
+test('Start over clears every tick and stays on the overview, where Start leads to page 1 (issue #45)', async ({ page }) => {
+  await openIn(page, 'en', '');
+  await expect(page.getByTestId('story-start-over')).toHaveCount(0);
+  for (const id of STORY.slice(0, 4)) {
+    await page.goto(`/#/${id}`);
+    await expect(page.getByTestId('story-step')).toBeVisible();
+  }
+  await page.goto('/#/');
+  await expect(page.locator('.sidebar .nav-seen')).toHaveCount(4);
+  const startOver = page.getByTestId('story-start-over');
+  await expect(startOver).toHaveText('Start over');
+  await expect(startOver).toHaveAccessibleDescription(/Orders, accounts and other data are kept/);
+  await startOver.click();
+
+  // Every tick is gone, the page stays, and the button is back to Start (with the focus on it).
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(page.locator('.sidebar .nav-seen')).toHaveCount(0);
+  await expect(page.locator('.ov-card.seen')).toHaveCount(0);
+  await expect(startOver).toHaveCount(0);
+  const start = page.getByTestId('story-start');
+  await expect(start).toHaveText(/Start: 1\. Core/);
+  await expect(start).toBeFocused();
+  await page.reload();
+  await expect(page.locator('.sidebar .nav-seen')).toHaveCount(0);
+
+  await page.goto('/#/core');
+  await page.goto('/#/');
+  await switchLanguage(page, 'ja');
+  await expect(page.getByTestId('story-start-over')).toHaveText('最初からやり直す');
+});
+
 test('an order placed on the Database page leads on to the order board, which still shows it', async ({ page }) => {
   const errors = trackErrors(page);
   await openIn(page, 'en', 'database');

@@ -421,7 +421,7 @@ html, body { overflow-x: clip; }
 .prologue-icon { display: inline-flex; color: var(--cafe-brown); margin-top: 4px; }
 .prologue h2 { margin: 0 0 10px; font-size: 1.35em; }
 .prologue p { margin: 0 0 10px; }
-.prologue .prologue-start { margin: 16px 0 10px; }
+.prologue .prologue-start { margin: 16px 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .prologue-start .button { display: inline-flex; align-items: center; gap: 6px; }
 .chapter-intro { margin: 0 0 12px; color: var(--bb-color-text-muted); }
 .block-page > .chapter-intro { margin: -6px 0 16px; }

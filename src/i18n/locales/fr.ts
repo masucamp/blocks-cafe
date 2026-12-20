@@ -57,6 +57,7 @@ export const fr: Messages = {
   'overview.allBlocks': 'Sommaire',
   'overview.begin': 'Commencer',
   'overview.resume': 'Continuer',
+  'overview.startOver': 'Recommencer',
   'overview.start': 'Chaque page pose un problème et le résout avec un block. Ce que vous créez sur une page sert aux pages suivantes : le mieux est de suivre l’ordre à partir de 1.',
 
   'kvstore.what': 'Stockage clé-valeur et documents avec schémas, requêtes, index, TTL et écritures conditionnelles.',
@@ -282,6 +283,7 @@ export const fr: Messages = {
   'core.tryError': 'Aimer un article qui n’existe pas',
   'core.caught': 'Interceptée : name = {name}, status = {status}',
   'tip.refresh': 'Recharge les données les plus récentes.',
+  'tip.startOver': 'Retire toutes les coches des pages vues ; « Commencer » vous ramène ensuite à la page 1. Les commandes, les comptes et les autres données sont conservés.',
   'tip.kvFilter': 'Appelle kvApi.listMenu(), qui fait un query() dans KVStore pour la seule catégorie choisie (la clé de partition). « Tout » combine un query() par catégorie.',
   'tip.kvLike': 'Appelle kvApi.like() pour ajouter un j’aime. C’est une écriture conditionnelle : elle ne réussit que si version n’a pas changé depuis la lecture.',
   'tip.kvDelete': 'Appelle kvApi.deleteItem() pour supprimer ce produit de KVStore.',
