@@ -283,7 +283,7 @@ export const de: Messages = {
   'core.tryError': 'Einen nicht existierenden Artikel liken',
   'core.caught': 'Abgefangen: name = {name}, status = {status}',
   'tip.refresh': 'Lädt die neuesten Daten erneut.',
-  'tip.startOver': 'Entfernt die Häkchen der gesehenen Seiten und beginnt wieder bei Seite 1. Bestellungen, Konten und andere Daten bleiben erhalten.',
+  'tip.startOver': 'Entfernt alle Häkchen der gesehenen Seiten; danach führt „Starten“ wieder zu Seite 1. Bestellungen, Konten und andere Daten bleiben erhalten.',
   'tip.kvFilter': 'Ruft kvApi.listMenu() auf, das in KVStore nur die gewählte Kategorie (den Partitionsschlüssel) per query() abfragt. „Alle“ fasst je ein query() pro Kategorie zusammen.',
   'tip.kvLike': 'Ruft kvApi.like() auf und erhöht die Likes um eins. Ein bedingter Schreibvorgang: Er gelingt nur, wenn sich version seit dem Lesen nicht geändert hat.',
   'tip.kvDelete': 'Ruft kvApi.deleteItem() auf und löscht diesen Artikel aus KVStore.',

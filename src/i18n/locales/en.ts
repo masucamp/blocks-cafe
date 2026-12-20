@@ -281,7 +281,7 @@ export const en = {
   'core.tryError': 'Like an item that does not exist',
   'core.caught': 'Caught: name = {name}, status = {status}',
   'tip.refresh': 'Loads the latest data again.',
-  'tip.startOver': 'Removes the ticks for the pages you have seen and starts again from page 1. Orders, accounts and other data are kept.',
+  'tip.startOver': 'Removes the ticks for the pages you have seen, so Start takes you to page 1 again. Orders, accounts and other data are kept.',
   'tip.kvFilter': 'Calls kvApi.listMenu(), which query()s KVStore for the chosen category (the partition key) only. "All" combines one query() per category.',
   'tip.kvLike': 'Calls kvApi.like() to add one like. It is a conditional write: it succeeds only if version is unchanged since the item was read.',
   'tip.kvDelete': 'Calls kvApi.deleteItem() to remove this item from KVStore.',

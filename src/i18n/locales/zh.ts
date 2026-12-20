@@ -283,7 +283,7 @@ export const zh: Messages = {
   'core.tryError': '给不存在的商品点赞',
   'core.caught': '已捕获：name = {name}，status = {status}',
   'tip.refresh': '重新加载最新内容。',
-  'tip.startOver': '清除侧边栏中已看过页面的标记，并从第 1 页重新开始。订单、账户等数据不会被删除。',
+  'tip.startOver': '清除侧边栏中所有已看过页面的标记，之后可以点“开始”从第 1 页重新浏览。订单、账户等数据不会被删除。',
   'tip.kvFilter': '调用 kvApi.listMenu()，只按所选类别（分区键）对 KVStore 执行 query()。“全部”会合并每个类别各一次 query() 的结果。',
   'tip.kvLike': '调用 kvApi.like() 将点赞数加 1。这是条件写入：只有 version 自读取后未变时才会写入。',
   'tip.kvDelete': '调用 kvApi.deleteItem()，从 KVStore 删除该商品。',

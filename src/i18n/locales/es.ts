@@ -283,7 +283,7 @@ export const es: Messages = {
   'core.tryError': 'Dar «me gusta» a un producto que no existe',
   'core.caught': 'Capturado: name = {name}, status = {status}',
   'tip.refresh': 'Vuelve a cargar los datos más recientes.',
-  'tip.startOver': 'Quita las marcas de las páginas vistas y vuelve a empezar desde la página 1. Los pedidos, las cuentas y los demás datos se conservan.',
+  'tip.startOver': 'Quita todas las marcas de las páginas vistas; después, «Empezar» te lleva de nuevo a la página 1. Los pedidos, las cuentas y los demás datos se conservan.',
   'tip.kvFilter': 'Llama a kvApi.listMenu(), que hace query() en KVStore solo para la categoría elegida (la clave de partición). «Todo» combina un query() por categoría.',
   'tip.kvLike': 'Llama a kvApi.like() para sumar un me gusta. Es una escritura condicional: solo se guarda si version no ha cambiado desde la lectura.',
   'tip.kvDelete': 'Llama a kvApi.deleteItem() para borrar este producto de KVStore.',

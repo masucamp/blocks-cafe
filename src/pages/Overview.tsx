@@ -1,4 +1,5 @@
 import { ArrowRight, Check, Coffee, RotateCcw, Store } from 'lucide-react';
+import { useRef } from 'react';
 import { CHAPTERS, STORY, blockById } from '../catalog';
 import { Tip, blockLabel, clearVisited, useVisited } from '../components';
 import { useI18n, type MessageKey } from '../i18n';
@@ -7,6 +8,7 @@ export function Overview() {
   const { t } = useI18n();
   const visited = useVisited();
   const resume = STORY.find((id) => !visited.includes(id)) ?? STORY[0];
+  const startRef = useRef<HTMLAnchorElement>(null);
   return (
     <article className="overview">
       <h1><Coffee size={28} aria-hidden /> {t('app.title')}</h1>
@@ -19,7 +21,7 @@ export function Overview() {
           <p>{t('overview.role1')}</p>
           <p>{t('overview.role2')}</p>
           <p className="prologue-start">
-            <a href={`#/${resume}`} className="button primary" data-testid="story-start">
+            <a href={`#/${resume}`} className="button primary" data-testid="story-start" ref={startRef}>
               {visited.length === 0 ? t('overview.begin') : t('overview.resume')}: {STORY.indexOf(resume) + 1}. {blockLabel(resume)} <ArrowRight size={16} aria-hidden />
             </a>
             {visited.length > 0 && (
@@ -28,8 +30,9 @@ export function Overview() {
                   type="button"
                   data-testid="story-start-over"
                   onClick={() => {
+                    // The button goes away with the ticks; keep the focus on Start.
                     clearVisited();
-                    location.hash = `#/${STORY[0]}`;
+                    startRef.current?.focus();
                   }}
                 >
                   <RotateCcw size={16} aria-hidden /> {t('overview.startOver')}
