@@ -57,6 +57,7 @@ export const de: Messages = {
   'overview.allBlocks': 'Inhalt',
   'overview.begin': 'Starten',
   'overview.resume': 'Weitermachen',
+  'overview.startOver': 'Von vorn beginnen',
   'overview.start': 'Jede Seite bringt ein Problem und löst es mit einem Block. Was du auf einer Seite baust, wird auf späteren Seiten genutzt, daher gehst du am besten der Reihe nach ab 1 vor.',
 
   'kvstore.what': 'Key-Value- und Dokumentspeicher mit Schemas, Abfragen, Indizes, TTL und bedingten Schreibvorgängen.',
@@ -282,6 +283,7 @@ export const de: Messages = {
   'core.tryError': 'Einen nicht existierenden Artikel liken',
   'core.caught': 'Abgefangen: name = {name}, status = {status}',
   'tip.refresh': 'Lädt die neuesten Daten erneut.',
+  'tip.startOver': 'Entfernt die Häkchen der gesehenen Seiten und beginnt wieder bei Seite 1. Bestellungen, Konten und andere Daten bleiben erhalten.',
   'tip.kvFilter': 'Ruft kvApi.listMenu() auf, das in KVStore nur die gewählte Kategorie (den Partitionsschlüssel) per query() abfragt. „Alle“ fasst je ein query() pro Kategorie zusammen.',
   'tip.kvLike': 'Ruft kvApi.like() auf und erhöht die Likes um eins. Ein bedingter Schreibvorgang: Er gelingt nur, wenn sich version seit dem Lesen nicht geändert hat.',
   'tip.kvDelete': 'Ruft kvApi.deleteItem() auf und löscht diesen Artikel aus KVStore.',

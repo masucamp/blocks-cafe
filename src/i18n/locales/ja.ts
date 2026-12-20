@@ -57,6 +57,7 @@ export const ja: Messages = {
   'overview.allBlocks': '目次',
   'overview.begin': '始める',
   'overview.resume': '続きから',
+  'overview.startOver': '最初からやり直す',
   'overview.start': '各ページで「困りごと」を 1 つ出し、それを 1 つのブロックで解決します。前のページで作ったものを、あとのページで使います。1 から順に見ていくのがおすすめです。',
 
   'kvstore.what': 'キーバリュー／ドキュメントストア。スキーマ、クエリ、インデックス、TTL、条件付き書き込みに対応します。',
@@ -282,6 +283,7 @@ export const ja: Messages = {
   'core.tryError': '存在しない商品に「いいね」する',
   'core.caught': '受け取ったエラー: name = {name}, status = {status}',
   'tip.refresh': '最新の内容を読み込み直します。',
+  'tip.startOver': 'サイドバーの見たページの印をすべて外して、1 ページ目から始め直します。注文やアカウントなどのデータは消えません。',
   'tip.kvFilter': 'kvApi.listMenu() を呼び、選んだカテゴリ（パーティションキー）だけを KVStore から query() します。「すべて」はカテゴリごとに query() した結果をまとめます。',
   'tip.kvLike': 'kvApi.like() を呼び、いいねを 1 増やします。読んだときから version が変わっていない場合だけ書き込む、条件付き書き込みです。',
   'tip.kvDelete': 'kvApi.deleteItem() を呼び、この商品を KVStore から削除します。',

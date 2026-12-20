@@ -1,6 +1,6 @@
-import { ArrowRight, Check, Coffee, Store } from 'lucide-react';
+import { ArrowRight, Check, Coffee, RotateCcw, Store } from 'lucide-react';
 import { CHAPTERS, STORY, blockById } from '../catalog';
-import { blockLabel, useVisited } from '../components';
+import { Tip, blockLabel, clearVisited, useVisited } from '../components';
 import { useI18n, type MessageKey } from '../i18n';
 
 export function Overview() {
@@ -22,6 +22,20 @@ export function Overview() {
             <a href={`#/${resume}`} className="button primary" data-testid="story-start">
               {visited.length === 0 ? t('overview.begin') : t('overview.resume')}: {STORY.indexOf(resume) + 1}. {blockLabel(resume)} <ArrowRight size={16} aria-hidden />
             </a>
+            {visited.length > 0 && (
+              <Tip text={t('tip.startOver')}>
+                <button
+                  type="button"
+                  data-testid="story-start-over"
+                  onClick={() => {
+                    clearVisited();
+                    location.hash = `#/${STORY[0]}`;
+                  }}
+                >
+                  <RotateCcw size={16} aria-hidden /> {t('overview.startOver')}
+                </button>
+              </Tip>
+            )}
           </p>
           <p className="muted small">{t('overview.roleNote')}</p>
         </div>

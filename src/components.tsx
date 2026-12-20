@@ -34,6 +34,12 @@ export function markVisited(id: BlockId) {
   window.dispatchEvent(new Event(VISITED_EVENT));
 }
 
+/** Forgets every page seen, so the story starts over (the overview's "Start over"). */
+export function clearVisited() {
+  localStorage.removeItem(VISITED_KEY);
+  window.dispatchEvent(new Event(VISITED_EVENT));
+}
+
 /** The pages seen so far, kept in localStorage so the sidebar can tick them. */
 export function useVisited(): BlockId[] {
   const [seen, setSeen] = useState(readVisited);

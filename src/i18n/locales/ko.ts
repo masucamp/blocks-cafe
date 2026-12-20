@@ -57,6 +57,7 @@ export const ko: Messages = {
   'overview.allBlocks': '목차',
   'overview.begin': '시작하기',
   'overview.resume': '이어서 보기',
+  'overview.startOver': '처음부터 다시 하기',
   'overview.start': '각 페이지에서 고민을 하나 제시하고, 그것을 블록 하나로 해결합니다. 앞 페이지에서 만든 것을 뒤 페이지에서 사용하므로 1부터 순서대로 보는 것을 추천합니다.',
 
   'kvstore.what': '키-값 및 문서 저장소. 스키마, 쿼리, 인덱스, TTL, 조건부 쓰기를 지원합니다.',
@@ -282,6 +283,7 @@ export const ko: Messages = {
   'core.tryError': '존재하지 않는 상품에 좋아요 누르기',
   'core.caught': '잡은 오류: name = {name}, status = {status}',
   'tip.refresh': '최신 내용을 다시 불러옵니다.',
+  'tip.startOver': '사이드바에서 본 페이지 표시를 모두 지우고 1페이지부터 다시 시작합니다. 주문이나 계정 등의 데이터는 지워지지 않습니다.',
   'tip.kvFilter': 'kvApi.listMenu()를 호출해 선택한 카테고리(파티션 키)만 KVStore에서 query()합니다. "전체"는 카테고리별 query() 결과를 합칩니다.',
   'tip.kvLike': 'kvApi.like()를 호출해 좋아요를 1 늘립니다. 읽은 뒤 version이 바뀌지 않았을 때만 쓰는 조건부 쓰기입니다.',
   'tip.kvDelete': 'kvApi.deleteItem()을 호출해 이 상품을 KVStore에서 삭제합니다.',
