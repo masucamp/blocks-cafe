@@ -36,8 +36,25 @@ test.describe('Database', () => {
     await expect(page.locator('p.success')).toContainText('placed');
 
     await switchLanguage(page, 'ja');
-    await expect(page.locator('p.success')).toContainText(/注文 #\w+ を受け付けました（¥380）/);
+    await expect(page.locator('p.success')).toContainText(/注文 #\w+ を受け付けました（￥380）/);
     await expect(page.getByRole('button', { name: '注文する' })).toBeDisabled();
+  });
+});
+
+test.describe('Prices', () => {
+  test('a price stays in yen but is written the way each language writes it (issue #52)', async ({ page }) => {
+    await openIn(page, 'en', 'database');
+    await page.locator('.order-line', { hasText: /^\s*Latte/ }).getByRole('button', { name: '＋' }).click();
+    const total = page.locator('.order-total strong');
+    await expect(total).toHaveText('¥480');
+
+    // In Chinese a bare ¥ is the yuan, so the yen is written JP¥.
+    await switchLanguage(page, 'zh');
+    await expect(total).toHaveText('JP¥480');
+    await expect(page.locator('.order-line', { hasText: /^\s*Latte/ })).toContainText('JP¥480');
+
+    await switchLanguage(page, 'de');
+    await expect(total).toHaveText(/^480\s¥$/);
   });
 });
 

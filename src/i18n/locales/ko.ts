@@ -83,7 +83,7 @@ export const ko: Messages = {
   'database.local': 'PGlite(WebAssembly로 컴파일된 PostgreSQL). Docker도 데이터베이스 서버도 필요 없습니다.',
   'db.customer': '이름',
   'db.place': '주문하기',
-  'db.placed': '주문 #{id} 접수 — ¥{total}',
+  'db.placed': '주문 #{id} 접수 — {total}',
   'db.recent': '최근 주문(JOIN)',
   'db.sales': '상품별 매출(GROUP BY)',
   'db.items': '상품',
