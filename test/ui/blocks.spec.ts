@@ -292,3 +292,23 @@ test.describe('Secret', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test.describe('Agent', () => {
+  test('the approval prompt names the tool, not the internal interrupt name (issue #47)', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'en', 'agent');
+    await signUp(page);
+
+    // The canned model calls placeOrder, which needs approval.
+    await page.getByRole('button', { name: 'I want to order a latte' }).click();
+    // The prompt with the buttons (the chat's "Denied" bubble also has the approval class).
+    const approval = page.locator('.approval', { has: page.getByRole('button', { name: 'Deny' }) });
+    await expect(approval).toContainText('The barista wants to run "placeOrder". Allow it?');
+    await expect(approval).not.toContainText('approve:');
+
+    await approval.getByRole('button', { name: 'Deny' }).click();
+    await expect(approval).toHaveCount(0);
+    await expect(page.locator('.bubble.approval')).toContainText('Denied');
+    expect(errors).toEqual([]);
+  });
+});
