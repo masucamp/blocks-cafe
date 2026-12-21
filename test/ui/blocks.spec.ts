@@ -301,10 +301,10 @@ test.describe('Agent', () => {
 
     // The canned model calls placeOrder, which needs approval.
     await page.getByRole('button', { name: 'I want to order a latte' }).click();
-    // The prompt with the buttons (the chat's "Denied" bubble also has the approval class).
-    const approval = page.locator('.approval', { has: page.getByRole('button', { name: 'Deny' }) });
+    const approval = page.locator('.approval-prompt');
     await expect(approval).toContainText('The barista wants to run "placeOrder". Allow it?');
     await expect(approval).not.toContainText('approve:');
+    await expect(approval).toHaveCSS('border-top-style', 'dashed');
 
     await approval.getByRole('button', { name: 'Deny' }).click();
     await expect(approval).toHaveCount(0);
@@ -318,7 +318,7 @@ test.describe('Agent', () => {
     await signUp(page);
 
     await page.getByRole('button', { name: 'ラテを注文 (order) したい' }).click();
-    const approval = page.locator('.approval', { has: page.getByRole('button', { name: '拒否' }) });
+    const approval = page.locator('.approval-prompt');
     await approval.getByRole('button', { name: '拒否' }).click();
 
     // The chat client writes "Denied" in English; the page shows it in Japanese with the tool.
@@ -326,6 +326,8 @@ test.describe('Agent', () => {
     await expect(decision).toHaveText('「placeOrder」を拒否しました');
     await expect(decision.locator('svg.lucide-circle-x')).toHaveCount(1);
     await expect(decision.locator('svg.lucide-circle-check')).toHaveCount(0);
+    // A decision already made has no dashed frame: that marks the prompt waiting for the user (issue #51).
+    await expect(decision).not.toHaveCSS('border-top-style', 'dashed');
 
     await switchLanguage(page, 'en');
     await expect(decision).toHaveText('Denied "placeOrder"');
