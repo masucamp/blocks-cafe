@@ -7,6 +7,15 @@ import { useI18n } from '../i18n';
 
 type Interrupt = { interruptId: string; name: string; reason?: unknown };
 
+/**
+ * The tool an approval is for. The Agent block names a tool approval `approve:<tool>:<toolUseId>`
+ * and puts the tool in `reason.tool`, which its docs say to display; any other interrupt keeps its name.
+ */
+function toolOf(i: Interrupt): string {
+  const tool = (i.reason as { tool?: unknown } | undefined)?.tool;
+  return typeof tool === 'string' && tool ? tool : i.name;
+}
+
 function Chat() {
   const { t, locale } = useI18n();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -89,7 +98,7 @@ function Chat() {
         {loading && <div className="bubble assistant muted">{activity || t('agent.thinking')}</div>}
         {interrupts.map((i) => (
           <div key={i.interruptId} className="approval">
-            <p><Hand size={16} aria-hidden /> {t('agent.approval', { tool: i.name })}</p>
+            <p><Hand size={16} aria-hidden /> {t('agent.approval', { tool: toolOf(i) })}</p>
             <pre className="json">{JSON.stringify((i.reason as { input?: unknown } | undefined)?.input ?? i.reason ?? {}, null, 2)}</pre>
             <Tip text={t('tip.agentApprove')}><button className="primary" onClick={() => decide(true)}>{t('agent.approve')}</button></Tip>
             <Tip text={t('tip.agentDeny')}><button onClick={() => decide(false)}>{t('agent.deny')}</button></Tip>
