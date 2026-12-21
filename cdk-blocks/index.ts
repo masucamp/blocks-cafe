@@ -981,6 +981,14 @@ export const agentApi = new ApiNamespace(scope, 'agentApi', (context) => {
         [channelId, responses, lang, conversationId],
       );
       const user = await auth.requireAuth(context);
+      // toolName and input are saved to the history for audit, so they come from the pending
+      // interrupt, not from the browser (issue #49).
+      const pending = conversationId ? await barista.getPendingInterrupts(conversationId, { userId: user.userSub }) : [];
+      const reasons = new Map(pending.map((p) => [p.id, p.reason as { tool?: unknown; input?: unknown } | undefined]));
+      responses = responses.map((r) => {
+        const reason = reasons.get(r.interruptId);
+        return { ...r, toolName: typeof reason?.tool === 'string' ? reason.tool : undefined, input: reason?.input };
+      });
       // Without a conversationId the block refuses the call (InterruptRequired): nothing to claim.
       const claimed = conversationId ? await claimApprovals(user.userSub, conversationId, responses) : [];
       if (conversationId && claimed.length === 0) return; // every approval was passed on already
