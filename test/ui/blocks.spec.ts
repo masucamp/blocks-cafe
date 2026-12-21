@@ -308,7 +308,27 @@ test.describe('Agent', () => {
 
     await approval.getByRole('button', { name: 'Deny' }).click();
     await expect(approval).toHaveCount(0);
-    await expect(page.locator('.bubble.approval')).toContainText('Denied');
+    await expect(page.locator('.bubble.approval')).toHaveText('Denied "placeOrder"');
+    expect(errors).toEqual([]);
+  });
+
+  test('the decision in the chat follows the language, names the tool and has its own icon (issue #49)', async ({ page }) => {
+    const errors = trackErrors(page);
+    await openIn(page, 'ja', 'agent');
+    await signUp(page);
+
+    await page.getByRole('button', { name: 'ラテを注文 (order) したい' }).click();
+    const approval = page.locator('.approval', { has: page.getByRole('button', { name: '拒否' }) });
+    await approval.getByRole('button', { name: '拒否' }).click();
+
+    // The chat client writes "Denied" in English; the page shows it in Japanese with the tool.
+    const decision = page.locator('.bubble.approval');
+    await expect(decision).toHaveText('「placeOrder」を拒否しました');
+    await expect(decision.locator('svg.lucide-circle-x')).toHaveCount(1);
+    await expect(decision.locator('svg.lucide-circle-check')).toHaveCount(0);
+
+    await switchLanguage(page, 'en');
+    await expect(decision).toHaveText('Denied "placeOrder"');
     expect(errors).toEqual([]);
   });
 });

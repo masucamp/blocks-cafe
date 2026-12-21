@@ -1,4 +1,4 @@
-import { Check, Coffee, Hand } from 'lucide-react';
+import { CircleCheck, CircleX, Coffee, Hand } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { agentApi } from 'cdk-blocks';
 import { createChat, realtimeTransport, type ChatController, type ChatMessage } from '@aws-cdk-blocks/bb-agent/client';
@@ -79,8 +79,24 @@ function Chat() {
     await chatRef.current.sendMessage(text.trim());
   };
 
+  // The chat client writes "Approved" / "Denied" in English; say it in the page's language.
+  const decisionText = (m: Extract<ChatMessage, { role: 'approval' }>) => {
+    const approved = m.metadata?.approved;
+    if (approved === undefined) return m.content; // an answer to a custom interrupt
+    const tool = m.metadata?.toolName;
+    if (tool) return t(approved ? 'agent.approvedTool' : 'agent.deniedTool', { tool });
+    return t(approved ? 'agent.approved' : 'agent.denied');
+  };
+
   const decide = async (approved: boolean) => {
-    const decisions = interrupts.map((i) => ({ interruptId: i.interruptId, approved }));
+    // toolName and input go to the conversation history for audit (the backend sets them from the
+    // pending interrupt); toolName also labels the decision in the chat.
+    const decisions = interrupts.map((i) => ({
+      interruptId: i.interruptId,
+      approved,
+      toolName: toolOf(i),
+      input: (i.reason as { input?: unknown } | undefined)?.input,
+    }));
     setInterrupts([]);
     await chatRef.current?.sendMessage({ interruptResponses: decisions });
   };
@@ -91,8 +107,17 @@ function Chat() {
         {messages.length === 0 && <p className="muted"><Coffee size={16} aria-hidden /> …</p>}
         {messages.map((m) => (
           <div key={m.id} className={`bubble ${m.role}`}>
-            <span className="who">{m.role === 'user' ? t('agent.you') : m.role === 'assistant' ? t('agent.bot') : <Check size={14} aria-label="tool" />}</span>
-            <div>{m.content}</div>
+            {m.role === 'approval' ? (
+              <>
+                <span className="who">{m.metadata?.approved === false ? <CircleX size={14} aria-hidden /> : <CircleCheck size={14} aria-hidden />}</span>
+                <div>{decisionText(m)}</div>
+              </>
+            ) : (
+              <>
+                <span className="who">{m.role === 'user' ? t('agent.you') : t('agent.bot')}</span>
+                <div>{m.content}</div>
+              </>
+            )}
           </div>
         ))}
         {loading && <div className="bubble assistant muted">{activity || t('agent.thinking')}</div>}

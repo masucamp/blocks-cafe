@@ -379,6 +379,35 @@ test('Agent: an approved order is placed once, however often the approval is sen
   },
 );
 
+// toolName and input are saved to the conversation history for audit, so the backend takes them
+// from the pending interrupt and ignores what the browser sends.
+test('Agent: a decision is saved with the tool and input of its interrupt, not the ones the client sends (issue #49)',
+  { skip: testUrl && 'needs the local canned model, which always orders one Latte' },
+  async () => {
+    const customer = await signedInCustomer();
+    const { conversationId } = await customer.agentApi.createConversation();
+    await customer.agentApi.stream('I want to order a latte', 'en', conversationId);
+    let pending: { id: string; name: string }[] = [];
+    await eventually(async () => {
+      pending = (await customer.agentApi.getPendingInterrupts(conversationId)).interrupts;
+      return pending.length > 0;
+    });
+
+    const denial = [{ interruptId: pending[0].id, approved: false, toolName: 'cancelEverything', input: { item: 'Gold', qty: 99 } }];
+    await customer.agentApi.resume(conversationId, denial, 'en', conversationId);
+    let saved: { role: string; metadata: unknown } | undefined;
+    await eventually(async () => {
+      saved = (await customer.agentApi.getConversation(conversationId)).messages.find((m) => m.role === 'approval');
+      return saved !== undefined;
+    });
+    const metadata = saved?.metadata as { approved?: boolean; toolName?: string; input?: unknown };
+    assert.strictEqual(metadata.approved, false);
+    assert.strictEqual(metadata.toolName, 'placeOrder');
+    assert.deepStrictEqual(metadata.input, { item: 'Latte', qty: 1 });
+    assert.deepStrictEqual(await customer.dbApi.myOrders(), []);
+  },
+);
+
 // ─── EmailClient ──────────────────────────────────────────────────────────────
 
 test('EmailClient: sends a receipt to the signed-in user and rate-limits', async () => {
