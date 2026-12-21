@@ -122,7 +122,7 @@ function Chat() {
         ))}
         {loading && <div className="bubble assistant muted">{activity || t('agent.thinking')}</div>}
         {interrupts.map((i) => (
-          <div key={i.interruptId} className="approval">
+          <div key={i.interruptId} className="approval-prompt">
             <p><Hand size={16} aria-hidden /> {t('agent.approval', { tool: toolOf(i) })}</p>
             <pre className="json">{JSON.stringify((i.reason as { input?: unknown } | undefined)?.input ?? i.reason ?? {}, null, 2)}</pre>
             <Tip text={t('tip.agentApprove')}><button className="primary" onClick={() => decide(true)}>{t('agent.approve')}</button></Tip>
