@@ -156,3 +156,7 @@ The pipeline has its own costs (CodePipeline and CodeBuild), and it deploys the 
 - The AWS CDK Blocks CLI sends usage telemetry. Opt out with `export CDK_DISABLE_CLI_TELEMETRY=1` (see the notice printed by the first `npm run dev`).
 - Read any block's docs with `npm run docs <Block>` (e.g. `npm run docs KVStore`).
 - `AGENTS.md` is the AWS CDK Blocks app guide for coding agents that ships with the template.
+
+## License
+
+[MIT](LICENSE), except `AGENTS.md`, which ships with the AWS CDK Blocks template (`@aws-cdk-blocks/create-blocks-app`) and stays under its license, Apache-2.0.

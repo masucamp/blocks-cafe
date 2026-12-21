@@ -156,3 +156,7 @@ npm run destroy          # 本番スタックの削除
 - AWS CDK Blocks の CLI は利用状況のテレメトリを送信します。無効にするには `export CDK_DISABLE_CLI_TELEMETRY=1` を設定してください（詳しくは `npm run dev` の初回表示を参照）。
 - ブロックごとのドキュメントは `npm run docs <ブロック名>`（例: `npm run docs KVStore`）で読めます。
 - `AGENTS.md` は、コーディングエージェント向けの AWS CDK Blocks アプリ開発ガイドです（テンプレートに付属）。
+
+## ライセンス
+
+[MIT](LICENSE) です。ただし、`AGENTS.md` は AWS CDK Blocks のテンプレート（`@aws-cdk-blocks/create-blocks-app`）に付属するファイルで、そのライセンス（Apache-2.0）に従います。
