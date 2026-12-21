@@ -5,7 +5,7 @@ import { BlockLink, BlockPage, Card, ErrorLine, RequireStaff, RequireUser, short
 import { useI18n } from '../i18n';
 
 export function SecretPage() {
-  const { t } = useI18n();
+  const { t, yen } = useI18n();
   const user = useUser();
   const status = useLoad(() => secretApi.status());
   const orders = useLoad(() => (user ? dbApi.myOrders() : Promise.resolve([])), [user]);
@@ -66,7 +66,7 @@ export function SecretPage() {
               <div className="form-row">
                 <label className="grow">{t('sec.order')}
                   <select value={orderId} onChange={(e) => setOrderId(e.target.value)}>
-                    {orders.data?.map((o) => <option key={o.id} value={o.id}>#{shortId(o.id)} {o.customer} · ¥{o.total}</option>)}
+                    {orders.data?.map((o) => <option key={o.id} value={o.id}>#{shortId(o.id)} {o.customer} · {yen(o.total)}</option>)}
                   </select>
                 </label>
                 <Tip text={t('tip.secSign')} align="end"><button disabled={busy || !orderId} onClick={sign}>{t('sec.sign')}</button></Tip>

@@ -83,7 +83,7 @@ export const zh: Messages = {
   'database.local': 'PGlite（编译为 WebAssembly 的 PostgreSQL）。不需要 Docker，也不需要数据库服务器。',
   'db.customer': '您的名字',
   'db.place': '下单',
-  'db.placed': '订单 #{id} 已提交 — ¥{total}',
+  'db.placed': '订单 #{id} 已提交 — {total}',
   'db.recent': '最近订单（JOIN）',
   'db.sales': '各商品销量（GROUP BY）',
   'db.items': '商品',

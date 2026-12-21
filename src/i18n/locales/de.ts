@@ -83,7 +83,7 @@ export const de: Messages = {
   'database.local': 'PGlite (PostgreSQL, nach WebAssembly kompiliert). Kein Docker, kein Datenbankserver.',
   'db.customer': 'Dein Name',
   'db.place': 'Bestellen',
-  'db.placed': 'Bestellung #{id} aufgegeben – ¥{total}',
+  'db.placed': 'Bestellung #{id} aufgegeben – {total}',
   'db.recent': 'Letzte Bestellungen (JOIN)',
   'db.sales': 'Umsatz pro Artikel (GROUP BY)',
   'db.items': 'Artikel',

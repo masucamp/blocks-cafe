@@ -83,7 +83,7 @@ export const ja: Messages = {
   'database.local': 'PGlite（WebAssembly 版 PostgreSQL）。Docker もデータベースサーバーも不要です。',
   'db.customer': 'お名前',
   'db.place': '注文する',
-  'db.placed': '注文 #{id} を受け付けました（¥{total}）',
+  'db.placed': '注文 #{id} を受け付けました（{total}）',
   'db.recent': '最近の注文（JOIN）',
   'db.sales': '商品別の売上（GROUP BY）',
   'db.items': '商品',

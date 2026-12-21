@@ -9,7 +9,7 @@ type Category = 'coffee' | 'tea' | 'food';
 const CATS: Category[] = ['coffee', 'tea', 'food'];
 
 export function KVStorePage() {
-  const { t } = useI18n();
+  const { t, yen } = useI18n();
   const [filter, setFilter] = useState<Category | undefined>(undefined);
   const menu = useLoad(() => kvApi.listMenu(filter), [filter]);
   const { busy, error, run } = useAction();
@@ -52,7 +52,7 @@ export function KVStorePage() {
               <span className="menu-icon"><MenuIcon name={m.icon} size={28} strokeWidth={1.75} /></span>
               <div className="grow">
                 <strong>{m.name}</strong>
-                <div className="muted small">{t(`kv.${m.category}`)} · ¥{m.price} · v{m.version}</div>
+                <div className="muted small">{t(`kv.${m.category}`)} · {yen(m.price)} · v{m.version}</div>
               </div>
               <Tip text={t('tip.kvLike')}><button
                 disabled={busy}

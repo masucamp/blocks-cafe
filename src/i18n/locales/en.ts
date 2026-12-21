@@ -81,7 +81,7 @@ export const en = {
   'database.local': 'PGlite (PostgreSQL compiled to WebAssembly). No Docker, no database server.',
   'db.customer': 'Your name',
   'db.place': 'Place order',
-  'db.placed': 'Order #{id} placed — ¥{total}',
+  'db.placed': 'Order #{id} placed — {total}',
   'db.recent': 'Recent orders (JOIN)',
   'db.sales': 'Sales by item (GROUP BY)',
   'db.items': 'Items',
