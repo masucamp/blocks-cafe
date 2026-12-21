@@ -5,6 +5,8 @@
 A demo app that lets you try **every Building Block** of [AWS CDK Blocks](https://github.com/aws/cdk-blocks) (v1.0) in one place.
 It tells the story of a small café, "Blocks Café", from getting ready to open to opening on AWS, in 6 chapters and 20 pages. You play the owner and grow the café. Each page brings one problem and solves it with one block, so reading from page 1 in order explains the blocks one at a time.
 
+![The Blocks Café overview page: the chapter-by-chapter page list on the left, and on the right the story that makes you the café owner, with Continue and Start over buttons](./docs/images/overview-en.png)
+
 - **No AWS account needed**: `npm run dev` runs every block with its local mock
 - **UI in 7 languages**: 日本語 / English / 简体中文 / 한국어 / Español / Français / Deutsch (switch at the top right)
 - Every page shows its problem, what the block does, its job in the café, how it behaves locally, what it becomes on AWS, and the actual code
